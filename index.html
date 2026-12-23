@@ -3201,7 +3201,7 @@
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
     $("btnShutdown").addEventListener("click", async () => {
-      if (!confirm("确定关闭本地测速后台服务吗？关闭后下次双击 CodexBenchmark.exe 或 start.bat 即可重新打开。")) return;
+      if (!confirm("确定关闭本地测速后台服务吗？关闭后下次双击 ccswitch-sniffer.exe 或 start.bat 即可重新打开。")) return;
       lifecycleClosed = true;
       if (lifecycleSource) { try { lifecycleSource.close(); } catch {} lifecycleSource = null; }
       try { await fetch(`${API_BASE}/api/shutdown`, { method: "POST" }); } catch {}

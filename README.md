@@ -24,7 +24,7 @@
 
 ### 3. 实用效率与交互
 - **实时拉取 `/v1/models`**：点击「📡 同步厂商模型」或单行「同步模型」，免费拉取各厂商实际支持的模型列表并缓存到本地，也可随时手动指定模型 ID。
-- **开箱即用单文件分发**：打包后的单个 `CodexBenchmark.exe` 已内嵌全部前端与 ModelTrace 指纹库，无需安装 Python，双击以独立桌面应用窗口打开；关闭窗口后后台服务会在约 2~3 秒内自动退出。
+- **开箱即用单文件分发**：打包后的单个 `ccswitch-sniffer.exe` 已内嵌全部前端与 ModelTrace 指纹库，无需安装 Python，双击以独立桌面应用窗口打开；关闭窗口后后台服务会在约 2~3 秒内自动退出。
 - **离线报告导出**：支持一键导出无密钥脱敏的纯静态 HTML 报告（包含测速榜单与鹈鹕 SVG 对比画廊）及 JSON 原始数据。
 - **精细控制**：支持并发数、测试轮次、推理强度（`reasoning.effort`）、系统/直连/自定义代理持久化、单行独立中止、历史测速快照回看与即时搜索筛选。
 
@@ -46,7 +46,7 @@
 ## 快速开始
 
 ### 方式一：直接运行打包版（推荐）
-1. 从 Releases 下载或直接使用构建好的 `CodexBenchmark.exe`。
+1. 从 Releases 下载或直接使用构建好的 `ccswitch-sniffer.exe`。
 2. 双击启动，程序会自动弹出独立应用窗口并自动探测本机 CC Switch 数据库；如果你的数据库在非默认目录，点击界面提示的 **「📂 浏览选择 cc-switch.db」** 即可。
 3. 在顶部选择目标应用，勾选要测试的供应商，点击上方任一场景卡片的 `▶ 测` 即可开始嗅探。
 
@@ -71,9 +71,9 @@ python server.py --open
 # 运行完整单元测试（协议解析、模型同步、SVG 评分、DB 自动探测、生命周期、错误分类）
 python -B -m unittest test_adapters -v
 
-# 打包为单文件 Windows 可执行程序（输出位于 dist/CodexBenchmark.exe）
+# 打包为单文件 Windows 可执行程序（输出位于 dist/ccswitch-sniffer.exe）
 pip install pyinstaller
-python -B -m PyInstaller --noconfirm CodexBenchmark.spec
+python -B -m PyInstaller --noconfirm ccswitch-sniffer.spec
 ```
 
 ---
@@ -87,7 +87,7 @@ python -B -m PyInstaller --noconfirm CodexBenchmark.spec
 ├── index.html              # 零构建单文件前端工作台（测速榜单、SVG 盲测画廊、ModelTrace 归因、DB 路径选择器）
 ├── modeltrace/             # 引用的开源 ModelTrace 指纹核心算法与公开基准库（xqy2006/ModelTrace · MIT）
 ├── test_adapters.py        # 离线回归测试集
-├── CodexBenchmark.spec     # PyInstaller 单文件打包配置
+├── ccswitch-sniffer.spec   # PyInstaller 单文件打包配置
 ├── start.bat / stop.bat    # Windows 源码快捷启停脚本
 └── README.md
 ```

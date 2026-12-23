@@ -42,7 +42,9 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("CODEX_BENCH_PORT", "18923"))
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-DATA_DIR = (Path.home() / ".codex-benchmark") if IS_FROZEN else Path(__file__).resolve().parent
+_LEGACY_DATA_DIR = Path.home() / ".codex-benchmark"
+_NEW_DATA_DIR = Path.home() / ".ccswitch-sniffer"
+DATA_DIR = (_NEW_DATA_DIR if (_NEW_DATA_DIR.exists() or not _LEGACY_DATA_DIR.exists()) else _LEGACY_DATA_DIR) if IS_FROZEN else Path(__file__).resolve().parent
 BASE_DIR = DATA_DIR
 INDEX_HTML = RESOURCE_DIR / "index.html"
 BUNDLED_MODELTRACE_DIR = RESOURCE_DIR / "modeltrace"
@@ -1082,7 +1084,7 @@ def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | 
     prev_ids = {m["id"] for m in (prev_meta.get("models") or [])}
 
     pool, active_proxy = make_http_pool(proxy_mode, custom_proxy)
-    hdrs = {"User-Agent": "codex-benchmark"}
+    hdrs = {"User-Agent": "ccswitch-sniffer"}
     try:
         MODELTRACE_DIR.mkdir(parents=True, exist_ok=True)
         bank_url = f"{MODELTRACE_RAW_BASE}/static/data/unified_bank.json"
@@ -2812,7 +2814,7 @@ def main() -> None:
         pass
 
     print(f"============================================================")
-    print(f" Codex Provider Benchmark & Fingerprint Studio")
+    print(f" CC Switch Sniffer · Provider Benchmark & Fingerprint Studio")
     print(f" URL   : {url}")
     _db_active, _db_src = resolve_cc_switch_db()
     print(f" DB    : {_db_active} ({_db_src}, read-only)")
