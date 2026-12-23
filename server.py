@@ -51,7 +51,9 @@ MODELTRACE_BANK = MODELTRACE_DIR / "unified_bank.json"
 MODELTRACE_CORE = MODELTRACE_DIR / "fingerprint-core.js"
 CUSTOM_BANK_PATH = MODELTRACE_DIR / "custom_bank.json"
 PROVIDER_MODELS_CACHE = DATA_DIR / "provider_models_cache.json"
+APP_CONFIG_PATH = DATA_DIR / "app_config.json"
 _PROVIDER_MODELS_LOCK = threading.Lock()
+_APP_CONFIG_LOCK = threading.Lock()
 MODELTRACE_REPO = "xqy2006/ModelTrace"
 MODELTRACE_RAW_BASE = f"https://raw.githubusercontent.com/{MODELTRACE_REPO}/main"
 CC_SWITCH_DB = Path.home() / ".cc-switch" / "cc-switch.db"
@@ -481,6 +483,233 @@ def classify_error(http_status: int | None, err_text: str) -> str:
     return "连接失败"
 
 
+def load_app_config() -> dict[str, Any]:
+    try:
+        if APP_CONFIG_PATH.exists():
+            data = json.loads(APP_CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def save_app_config(cfg: dict[str, Any]) -> None:
+    with _APP_CONFIG_LOCK:
+        safe_write_bytes(
+            APP_CONFIG_PATH,
+            json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8"),
+        )
+
+
+def _sqlite_ro_uri(db_path: Path) -> str:
+    return f"file:{urllib.parse.quote(db_path.resolve().as_posix(), safe='/:')}?mode=ro"
+
+
+def normalize_cc_switch_db_path(raw_path: str | Path) -> Path:
+    """Accept either a cc-switch.db file path or a directory containing cc-switch.db."""
+    p = Path(os.path.expandvars(str(raw_path).strip().strip('"').strip("'"))).expanduser()
+    if p.is_dir():
+        for name in ("cc-switch.db", ".cc-switch/cc-switch.db"):
+            cand = p / name
+            if cand.is_file():
+                return cand
+        return p / "cc-switch.db"
+    return p
+
+
+def inspect_cc_switch_db(db_path: Path) -> tuple[bool, int, str]:
+    """Check read-only whether db_path is a valid CC Switch SQLite database with a providers table."""
+    if not db_path.is_file():
+        return False, 0, f"文件不存在: {db_path}"
+    conn = None
+    try:
+        conn = sqlite3.connect(_sqlite_ro_uri(db_path), uri=True, timeout=3.0)
+        row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='providers'"
+        ).fetchone()
+        if not row:
+            return False, 0, "不是有效的 CC Switch 数据库（缺少 providers 表）"
+        cnt = int(conn.execute("SELECT COUNT(*) FROM providers").fetchone()[0])
+        return True, cnt, ""
+    except Exception as e:
+        return False, 0, f"无法读取 SQLite 数据库: {e}"
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def discover_cc_switch_dbs() -> list[dict[str, Any]]:
+    """Auto-discover candidate cc-switch.db files across common directories."""
+    raw_candidates: list[tuple[Path, str]] = []
+    cfg = load_app_config()
+    custom_raw = str(cfg.get("cc_switch_db") or "").strip()
+    if custom_raw:
+        raw_candidates.append((normalize_cc_switch_db_path(custom_raw), "custom"))
+
+    env_raw = (os.environ.get("CC_SWITCH_DB") or "").strip()
+    if env_raw:
+        raw_candidates.append((normalize_cc_switch_db_path(env_raw), "env"))
+
+    raw_candidates.append((CC_SWITCH_DB, "default"))
+
+    home = Path.home()
+    extra_dirs: list[tuple[Path, str]] = [
+        (home / "Documents" / ".cc-switch", "auto"),
+        (home / "Documents" / "cc-switch", "auto"),
+        (Path.cwd(), "auto"),
+        (Path.cwd() / ".cc-switch", "auto"),
+    ]
+    if IS_FROZEN:
+        exe_dir = Path(sys.executable).resolve().parent
+        extra_dirs.extend([(exe_dir, "auto"), (exe_dir / ".cc-switch", "auto")])
+
+    for env_key in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"):
+        val = os.environ.get(env_key)
+        if val:
+            base = Path(val)
+            extra_dirs.extend([
+                (base / "cc-switch", "auto"),
+                (base / ".cc-switch", "auto"),
+                (base / "com.ccswitch.desktop", "auto"),
+                (base / "CC Switch", "auto"),
+            ])
+    if sys.platform == "darwin":
+        extra_dirs.append((home / "Library" / "Application Support" / "cc-switch", "auto"))
+    else:
+        extra_dirs.append((home / ".config" / "cc-switch", "auto"))
+
+    for d, src in extra_dirs:
+        raw_candidates.append((d / "cc-switch.db", src))
+
+    seen: set[str] = set()
+    found: list[dict[str, Any]] = []
+    for cand, src in raw_candidates:
+        try:
+            key = str(cand.resolve()).lower()
+        except Exception:
+            key = str(cand).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if not cand.is_file():
+            continue
+        ok, cnt, err = inspect_cc_switch_db(cand)
+        if ok:
+            found.append({
+                "path": str(cand),
+                "source": src,
+                "provider_count": cnt,
+            })
+    return found
+
+
+def resolve_cc_switch_db() -> tuple[Path, str]:
+    """Resolve the active CC Switch SQLite DB path using custom > env > default > auto-discovered."""
+    cfg = load_app_config()
+    custom_raw = str(cfg.get("cc_switch_db") or "").strip()
+    if custom_raw:
+        p = normalize_cc_switch_db_path(custom_raw)
+        if p.is_file():
+            return p, "custom"
+
+    env_raw = (os.environ.get("CC_SWITCH_DB") or "").strip()
+    if env_raw:
+        p = normalize_cc_switch_db_path(env_raw)
+        if p.is_file():
+            return p, "env"
+
+    if CC_SWITCH_DB.is_file():
+        return CC_SWITCH_DB, "default"
+
+    discovered = discover_cc_switch_dbs()
+    if discovered:
+        return Path(discovered[0]["path"]), discovered[0]["source"]
+
+    return (normalize_cc_switch_db_path(custom_raw) if custom_raw else CC_SWITCH_DB), "missing"
+
+
+def get_cc_switch_db_info() -> dict[str, Any]:
+    active_path, source = resolve_cc_switch_db()
+    cfg = load_app_config()
+    custom_path = str(cfg.get("cc_switch_db") or "").strip()
+    candidates = discover_cc_switch_dbs()
+    try:
+        active_key = str(active_path.resolve()).lower()
+    except Exception:
+        active_key = str(active_path).lower()
+    for c in candidates:
+        try:
+            c["is_active"] = str(Path(c["path"]).resolve()).lower() == active_key
+        except Exception:
+            c["is_active"] = c["path"].lower() == active_key
+    ok, cnt, err = inspect_cc_switch_db(active_path)
+    return {
+        "ok": True,
+        "active_path": str(active_path),
+        "source": source,
+        "exists": ok,
+        "provider_count": cnt,
+        "error": err if not ok else "",
+        "custom_path": custom_path,
+        "default_path": str(CC_SWITCH_DB),
+        "candidates": candidates,
+    }
+
+
+def set_custom_cc_switch_db(raw_path: str) -> dict[str, Any]:
+    cleaned = str(raw_path or "").strip()
+    cfg = load_app_config()
+    if not cleaned:
+        cfg.pop("cc_switch_db", None)
+        save_app_config(cfg)
+        return get_cc_switch_db_info()
+    target = normalize_cc_switch_db_path(cleaned)
+    ok, _cnt, err = inspect_cc_switch_db(target)
+    if not ok:
+        raise ValueError(err or f"无效的数据库路径: {target}")
+    cfg["cc_switch_db"] = str(target)
+    save_app_config(cfg)
+    return get_cc_switch_db_info()
+
+
+def browse_cc_switch_db_dialog() -> str | None:
+    """Open a native OS file picker dialog to let the user choose cc-switch.db."""
+    if sys.platform != "win32":
+        return None
+    active_path, _ = resolve_cc_switch_db()
+    init_dir = str(active_path.parent) if active_path.parent.exists() else str(Path.home())
+    init_dir_ps = init_dir.replace("'", "''")
+    ps_script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$owner = New-Object System.Windows.Forms.Form; "
+        "$owner.TopMost = $true; $owner.StartPosition = 'CenterScreen'; "
+        "$owner.Width = 0; $owner.Height = 0; $owner.ShowInTaskbar = $false; "
+        "$dlg = New-Object System.Windows.Forms.OpenFileDialog; "
+        "$dlg.Title = '选择 CC Switch 数据库文件 (cc-switch.db)'; "
+        "$dlg.Filter = 'CC Switch 数据库 (cc-switch.db;*.db)|cc-switch.db;*.db|所有文件 (*.*)|*.*'; "
+        f"$dlg.InitialDirectory = '{init_dir_ps}'; "
+        "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.FileName }; "
+        "$owner.Dispose()"
+    )
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=180,
+        creationflags=creationflags,
+    )
+    chosen = (res.stdout or "").strip().splitlines()
+    return chosen[-1].strip() if chosen else None
+
+
 def load_live_codex_auth() -> dict[str, Any]:
     try:
         if CODEX_AUTH_JSON.exists():
@@ -491,15 +720,16 @@ def load_live_codex_auth() -> dict[str, Any]:
 
 
 def load_providers(app="codex", include_secrets: bool = False) -> list[dict[str, Any]]:
-    if not CC_SWITCH_DB.exists():
-        raise FileNotFoundError(f"未找到 cc-switch 数据库: {CC_SWITCH_DB}")
-
     if app not in adapters.APPS:
         raise ValueError("未知应用")
+    db_path, _db_source = resolve_cc_switch_db()
+    if not db_path.is_file():
+        raise FileNotFoundError(f"未找到 cc-switch 数据库: {db_path}")
+
     live_auth = load_live_codex_auth() if app == "codex" else {}
     live_refresh_ts = parse_iso_ts(live_auth.get("last_refresh"))
 
-    uri = f"file:{CC_SWITCH_DB.as_posix()}?mode=ro"
+    uri = _sqlite_ro_uri(db_path)
     conn = sqlite3.connect(uri, uri=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
     try:
@@ -2089,8 +2319,28 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/providers":
+            app_name = urllib.parse.parse_qs(parsed.query).get("app", ["codex"])[0]
             try:
-                providers = load_providers(urllib.parse.parse_qs(parsed.query).get("app", ["codex"])[0])
+                if app_name not in adapters.APPS:
+                    raise ValueError("未知应用")
+                db_info = get_cc_switch_db_info()
+                if not db_info["exists"]:
+                    self.send_json({
+                        "providers": [], "apps": adapters.APPS,
+                        "probes": list(PROBES.values()),
+                        "system_proxy": get_system_proxy() or "",
+                        "db_path": db_info["active_path"],
+                        "db_source": db_info["source"],
+                        "db_missing": True,
+                        "db_error": db_info["error"],
+                        "db_candidates": db_info["candidates"],
+                        "codex_version": get_codex_client_version(),
+                        "all_models": [],
+                        "modeltrace_meta": get_modeltrace_meta(),
+                        "loaded_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                    return
+                providers = load_providers(app_name)
                 all_models: list[str] = []
                 for p in providers:
                     for m in (p.get("synced_models") or []) + (p.get("catalog_models") or []):
@@ -2100,7 +2350,10 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                     "providers": providers, "apps": adapters.APPS,
                     "probes": list(PROBES.values()),
                     "system_proxy": get_system_proxy() or "",
-                    "db_path": str(CC_SWITCH_DB),
+                    "db_path": db_info["active_path"],
+                    "db_source": db_info["source"],
+                    "db_missing": False,
+                    "db_candidates": db_info["candidates"],
                     "codex_version": get_codex_client_version(),
                     "all_models": all_models,
                     "modeltrace_meta": get_modeltrace_meta(),
@@ -2110,6 +2363,10 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": str(e)}, status=400)
             except Exception as e:
                 self.send_json({"error": str(e)}, status=500)
+            return
+
+        if path == "/api/config/cc-switch-db":
+            self.send_json(get_cc_switch_db_info())
             return
 
         if path == "/api/custom-bank":
@@ -2195,6 +2452,34 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             self._send_cors_headers()
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+
+        if parsed.path == "/api/config/cc-switch-db":
+            content_len = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                info = set_custom_cc_switch_db(str(body.get("path") or ""))
+                self.send_json(info)
+            except ValueError as e:
+                self.send_json({"ok": False, "error": str(e)}, status=400)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, status=500)
+            return
+
+        if parsed.path == "/api/config/browse-cc-switch-db":
+            try:
+                chosen = browse_cc_switch_db_dialog()
+                if not chosen:
+                    self.send_json({"ok": True, "cancelled": True})
+                    return
+                info = set_custom_cc_switch_db(chosen)
+                info["cancelled"] = False
+                self.send_json(info)
+            except ValueError as e:
+                self.send_json({"ok": False, "error": str(e)}, status=400)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, status=500)
             return
 
         if parsed.path == "/api/custom-bank":
@@ -2529,7 +2814,8 @@ def main() -> None:
     print(f"============================================================")
     print(f" Codex Provider Benchmark & Fingerprint Studio")
     print(f" URL   : {url}")
-    print(f" DB    : {CC_SWITCH_DB} (read-only)")
+    _db_active, _db_src = resolve_cc_switch_db()
+    print(f" DB    : {_db_active} ({_db_src}, read-only)")
     print(f" Data  : {DATA_DIR}")
     print(f" Proxy : {get_system_proxy() or 'direct'}")
     print(f"============================================================")

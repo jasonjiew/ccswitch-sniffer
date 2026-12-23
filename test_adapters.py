@@ -5,6 +5,7 @@ import time
 import http.server
 import urllib.request
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
 
@@ -563,6 +564,49 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+
+
+    def test_cc_switch_db_custom_dir_and_missing_graceful_api(self):
+        import sqlite3, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db_dir = root / "portable #1"
+            db_dir.mkdir()
+            db_file = db_dir / "cc-switch.db"
+            conn = sqlite3.connect(db_file)
+            conn.execute(
+                "CREATE TABLE providers (id TEXT, app_type TEXT, name TEXT, category TEXT, "
+                "is_current INTEGER, sort_index INTEGER, created_at TEXT, website_url TEXT, "
+                "notes TEXT, icon TEXT, icon_color TEXT, settings_config TEXT, meta TEXT, provider_type TEXT)"
+            )
+            sc_json = json.dumps({
+                "auth": {"OPENAI_API_KEY": "sk-demo"},
+                "config": 'model = "gpt-5.3-codex"\n',
+            })
+            conn.execute(
+                "INSERT INTO providers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("p1", "codex", "Demo", "custom", 1, 0, "2026-01-01", "", "", "", "", sc_json, "{}", "custom"),
+            )
+            conn.commit()
+            conn.close()
+
+            cfg_file = root / "app_config.json"
+            missing_db = root / "does-not-exist" / "cc-switch.db"
+            with patch.object(server, "APP_CONFIG_PATH", cfg_file), patch.object(server, "CC_SWITCH_DB", missing_db):
+                # Passing directory automatically resolves cc-switch.db inside it (even with '#' in path)
+                info = server.set_custom_cc_switch_db(str(db_dir))
+                self.assertTrue(info["exists"])
+                self.assertEqual(info["source"], "custom")
+                self.assertEqual(info["provider_count"], 1)
+                provs = server.load_providers("codex")
+                self.assertEqual(len(provs), 1)
+                self.assertEqual(provs[0]["name"], "Demo")
+
+                # Resetting custom path falls back to auto/missing gracefully
+                with patch.object(server, "discover_cc_switch_dbs", return_value=[]):
+                    reset_info = server.set_custom_cc_switch_db("")
+                    self.assertFalse(reset_info["exists"])
+                    self.assertEqual(reset_info["source"], "missing")
 
 if __name__ == "__main__":
     unittest.main()
