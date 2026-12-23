@@ -1,0 +1,27 @@
+# Build & packaging artifacts
+build/
+dist/
+*.exe
+*.spec.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Local runtime state, caches & user data
+app-profile/
+server.log
+server.pid
+provider_models_cache.json
+modeltrace/custom_bank.json
+backup-original/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tmp

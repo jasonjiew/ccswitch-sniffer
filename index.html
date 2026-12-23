@@ -1,0 +1,3173 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090d14" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230ea5e9'/%3E%3Cstop offset='1' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' text-anchor='middle' dominant-baseline='middle' font-family='Segoe UI,Arial,sans-serif' font-weight='800' font-size='28' fill='white'%3ECX%3C/text%3E%3C/svg%3E" />
+  <title>CC Switch 厂商测速 &amp; 指纹比对台</title>
+  <style>
+    :root {
+      --bg: #090d14;
+      --bg-elev: #101723;
+      --bg-card: #141d2c;
+      --bg-hover: #1a2538;
+      --bg-input: #0c121d;
+      --border: #223047;
+      --border-soft: #1a2536;
+      --text: #edf2fa;
+      --text-dim: #94a5be;
+      --text-muted: #64748b;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.15);
+      --shadow: 0 8px 26px rgba(0, 0, 0, 0.32);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    [data-theme="light"] {
+      --bg: #f3f6fb;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-hover: #f1f5f9;
+      --bg-input: #f8fafc;
+      --border: #dbe3ef;
+      --border-soft: #e7edf6;
+      --text: #0f172a;
+      --text-dim: #475569;
+      --text-muted: #64748b;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.10);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.10);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.10);
+      --shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.48;
+      min-height: 100vh;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .container { max-width: 1540px; margin: 0 auto; padding: 14px 20px 56px; }
+
+    /* Header */
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); margin-bottom: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 15px;
+    }
+    .brand h1 { font-size: 16px; font-weight: 700; }
+    .brand-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--bg-input); color: var(--text-dim);
+      white-space: nowrap;
+    }
+    .pill.green { color: var(--green); border-color: rgba(34,197,94,0.35); background: var(--green-soft); }
+    .pill.amber { color: var(--amber); border-color: rgba(245,158,11,0.35); background: var(--amber-soft); }
+    .pill.red { color: var(--red); border-color: rgba(239,68,68,0.35); background: var(--red-soft); }
+    .pill.accent { color: var(--accent); border-color: rgba(56,189,248,0.35); background: var(--accent-soft); }
+    .pill.purple { color: var(--purple); border-color: rgba(167,139,250,0.35); background: var(--purple-soft); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+
+    button, select, input, textarea { font-family: inherit; color: var(--text); }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--bg-card); cursor: pointer;
+      transition: all .14s ease; white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--accent); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb); border-color: transparent; color: #fff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+    }
+    .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn.danger { background: var(--red-soft); color: var(--red); border-color: rgba(239,68,68,0.4); }
+    .btn.sm { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; }
+    .btn.ghost { background: transparent; border-color: transparent; color: var(--text-dim); }
+    .btn.ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+
+    /* One-Click Scenario Preset Cards */
+    .scenarios {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+    }
+    @media (max-width: 1180px) { .scenarios { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 680px) { .scenarios { grid-template-columns: 1fr; } }
+    .sc-card {
+      background: var(--bg-elev); border: 1.5px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px; cursor: pointer; transition: all .15s ease;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .sc-card:hover { border-color: var(--accent); background: var(--bg-hover); }
+    .sc-card.active {
+      border-color: var(--accent);
+      background: linear-gradient(135deg, rgba(56,189,248,0.12), rgba(99,102,241,0.06));
+      box-shadow: 0 0 0 1px rgba(56,189,248,0.22);
+    }
+    .sc-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .sc-desc { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; }
+    .sc-meta { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin-top: 4px; }
+
+    /* Toolbar + Collapsible Advanced */
+    .toolbar-card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+      margin-bottom: 12px; overflow: hidden;
+    }
+    .toolbar-main {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px;
+    }
+    .filter-chips { display: flex; gap: 4px; background: var(--bg-input); padding: 3px; border-radius: 8px; border: 1px solid var(--border-soft); }
+    .fchip {
+      padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      border: none; background: transparent; color: var(--text-dim); cursor: pointer;
+    }
+    .fchip.active { background: var(--bg-card); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.2); }
+    .search-input {
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; width: 178px;
+      background: var(--bg-input); border: 1px solid var(--border); outline: none;
+      transition: border-color .14s ease, width .14s ease;
+    }
+    .search-input:focus { border-color: var(--accent); width: 215px; }
+
+    .adv-panel {
+      display: none; padding: 12px 14px; border-top: 1px solid var(--border-soft); background: var(--bg-input);
+    }
+    .adv-panel.open { display: block; }
+    .adv-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; align-items: end;
+    }
+    .field label {
+      display: block; font-size: 11px; font-weight: 600; color: var(--text-dim); margin-bottom: 4px;
+    }
+    .field select, .field input, .field textarea {
+      width: 100%; padding: 6px 9px; border-radius: 7px; font-size: 12.5px;
+      background: var(--bg-card); border: 1px solid var(--border); outline: none;
+    }
+    .field select:focus, .field input:focus, .field textarea:focus { border-color: var(--accent); }
+
+    /* Progress Banner */
+    .progress-bar-wrap {
+      display: none; padding: 8px 14px; border-top: 1px solid var(--border-soft);
+      background: rgba(56, 189, 248, 0.06);
+    }
+    .progress-bar-wrap.show { display: block; }
+    .progress-info {
+      display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px;
+    }
+    .progress-rail { height: 5px; background: var(--bg-input); border-radius: 99px; overflow: hidden; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #0ea5e9, #22c55e); width: 0%; transition: width .25s ease; }
+
+    /* Compact KPI Strip */
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; margin-bottom: 12px;
+    }
+    .kpi {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+    }
+    .kpi-top { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-dim); }
+    .kpi-val { font-size: 21px; font-weight: 700; margin-top: 2px; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Tabs */
+    .tabs {
+      display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    }
+    .tab-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      border: 1px solid transparent; background: transparent; color: var(--text-dim); cursor: pointer;
+    }
+    .tab-btn:hover { background: var(--bg-elev); color: var(--text); }
+    .tab-btn.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(56,189,248,0.35); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Cards & Table */
+    .card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+      overflow: hidden; margin-bottom: 14px;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+    }
+    .card-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left; padding: 9px 11px; font-size: 11px; font-weight: 700;
+      color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.03em;
+      border-bottom: 1px solid var(--border); background: var(--bg-input); white-space: nowrap; user-select: none;
+    }
+    th.sortable { cursor: pointer; }
+    th.sortable:hover { color: var(--accent); }
+    td { padding: 10px 11px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr.data-row { cursor: pointer; transition: background .1s ease; }
+    tr.data-row:hover td { background: var(--bg-hover); }
+    tr.row-running td { background: rgba(56, 189, 248, 0.06); }
+    tr.row-error td { background: rgba(239, 68, 68, 0.035); }
+    tr.row-active td { background: rgba(56, 189, 248, 0.11) !important; }
+
+    .rank-cell { width: 32px; text-align: center; font-weight: 700; font-size: 13px; color: var(--text-muted); }
+    .prov-name { font-weight: 700; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .prov-sub { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin-top: 2px; }
+    .sub-val { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    .inline-model-sel {
+      max-width: 170px; padding: 3px 6px; border-radius: 6px; font-size: 12px; font-family: var(--mono);
+      background: var(--bg-input); border: 1px solid var(--border); color: var(--text); font-weight: 600;
+    }
+    .inline-model-sel:focus { border-color: var(--accent); outline: none; }
+
+    .wf-track {
+      width: 115px; height: 7px; border-radius: 99px; background: var(--bg-input);
+      border: 1px solid var(--border-soft); overflow: hidden; display: flex; margin-top: 4px;
+    }
+    .wf-ttft { background: var(--amber); height: 100%; }
+    .wf-gen { background: var(--green); height: 100%; }
+    .tps-track {
+      width: 96px; height: 6px; border-radius: 99px; background: var(--bg-input);
+      border: 1px solid var(--border-soft); overflow: hidden; margin-top: 4px;
+    }
+    .tps-fill { height: 100%; background: linear-gradient(90deg, #06b6d4, #22c55e); }
+    .fp-chip {
+      display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px;
+      font-family: var(--mono); font-size: 11px; font-weight: 700; border: 1px solid transparent;
+    }
+    .star-btn {
+      background: none; border: none; cursor: pointer; font-size: 14px; padding: 0 2px;
+      color: var(--text-muted); transition: transform .12s;
+    }
+    .star-btn:hover { transform: scale(1.2); color: var(--amber); }
+    .star-btn.is-base { color: var(--amber); }
+
+    /* Charts */
+    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; }
+    .chart-body { padding: 12px 14px; }
+    .bar-row { display: grid; grid-template-columns: 140px 1fr 88px; gap: 10px; align-items: center; margin-bottom: 9px; font-size: 12px; }
+    .bar-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .bar-rail { height: 18px; background: var(--bg-input); border-radius: 5px; overflow: hidden; display: flex; border: 1px solid var(--border-soft); }
+    .bar-seg-ttft { background: linear-gradient(90deg, #d97706, #f59e0b); height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; font-weight: 700; overflow: hidden; }
+    .bar-seg-gen { background: linear-gradient(90deg, #0ea5e9, #22c55e); height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; font-weight: 700; overflow: hidden; }
+    .bar-seg-tps { background: linear-gradient(90deg, #6366f1, #06b6d4); height: 100%; border-radius: 4px; }
+    .bar-val { text-align: right; font-family: var(--mono); font-weight: 600; }
+
+    /* Fingerprint & ModelTrace */
+    .cluster-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; padding: 12px 14px; }
+    .cluster-box { background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .mt-model-list { display: flex; flex-wrap: wrap; gap: 5px; padding: 9px 14px; border-bottom: 1px solid var(--border-soft); background: var(--bg-input); }
+    .mt-bar-row { display: grid; grid-template-columns: 138px 1fr 72px; gap: 8px; align-items: center; font-size: 11px; margin-bottom: 5px; }
+    .mt-bar-rail { height: 9px; background: var(--bg-card); border-radius: 99px; overflow: hidden; border: 1px solid var(--border-soft); }
+    .mt-bar-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #38bdf8); border-radius: 99px; }
+    .mt-bar-fill.claude { background: linear-gradient(90deg, #d97706, #f59e0b); }
+
+    .matrix-table th, .matrix-table td { text-align: center; padding: 7px 5px; font-size: 12px; }
+    .matrix-cell { cursor: pointer; border-radius: 6px; font-family: var(--mono); font-weight: 700; padding: 5px 4px; }
+    .matrix-cell:hover { outline: 1px solid var(--accent); }
+    .diff-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; background: var(--bg-input); border-bottom: 1px solid var(--border); }
+    .diff-toolbar select { padding: 5px 9px; border-radius: 7px; background: var(--bg-card); border: 1px solid var(--border); font-size: 12.5px; }
+    .text-diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px 14px; }
+    @media (max-width: 860px) { .text-diff-grid { grid-template-columns: 1fr; } }
+    .code-pane {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-family: var(--mono); font-size: 11.5px;
+      white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto;
+    }
+    .diff-del { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border-radius: 3px; padding: 0 2px; }
+    .diff-add { background: rgba(34, 197, 94, 0.22); color: #86efac; border-radius: 3px; padding: 0 2px; }
+    [data-theme="light"] .diff-del { color: #b91c1c; }
+    [data-theme="light"] .diff-add { color: #15803d; }
+
+    /* Live Streams */
+    .stream-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+    .stream-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+    .stream-card-head { padding: 9px 12px; border-bottom: 1px solid var(--border-soft); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .stream-card-body { padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; min-height: 110px; max-height: 240px; overflow: auto; background: var(--bg-input); }
+    .stream-card-foot { padding: 7px 12px; font-size: 11px; color: var(--text-dim); border-top: 1px solid var(--border-soft); display: flex; justify-content: space-between; align-items: center; }
+
+    /* Pelican SVG Gallery & Lightbox */
+    .svg-gallery-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(355px, 1fr)); gap: 14px;
+    }
+    .svg-card {
+      background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
+      overflow: hidden; display: flex; flex-direction: column; transition: border-color .14s ease, transform .14s ease;
+    }
+    .svg-card:hover { border-color: var(--accent); }
+    .svg-card-head {
+      padding: 10px 12px; border-bottom: 1px solid var(--border-soft);
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+    }
+    .svg-stage {
+      position: relative; width: 100%; aspect-ratio: 4 / 3; display: grid; place-items: center;
+      padding: 10px; overflow: hidden; cursor: zoom-in;
+    }
+    .svg-stage.bg-light { background: #ffffff; }
+    .svg-stage.bg-dark { background: #0b1120; }
+    .svg-stage.bg-checker {
+      background-color: #e2e8f0;
+      background-image:
+        linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+        linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+      background-size: 18px 18px;
+      background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+    }
+    .svg-stage img {
+      max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block;
+    }
+    .svg-stage-err {
+      text-align: center; padding: 18px; font-size: 12px; color: var(--red); cursor: default;
+    }
+    .svg-card-foot {
+      padding: 9px 12px; border-top: 1px solid var(--border-soft); background: var(--bg-input);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .svg-meta-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+      font-size: 11px; color: var(--text-dim);
+    }
+    .svg-jump-pill { cursor: pointer; transition: filter .12s; }
+    .svg-jump-pill:hover { filter: brightness(1.15); }
+    .svg-lightbox-grid {
+      display: grid; grid-template-columns: 1fr; gap: 14px;
+    }
+    .svg-lightbox-grid.two-col { grid-template-columns: 1fr 1fr; }
+    @media (max-width: 860px) { .svg-lightbox-grid.two-col { grid-template-columns: 1fr; } }
+    .blind-banner {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 9px 14px; margin-bottom: 12px; border-radius: 10px;
+      background: var(--purple-soft); border: 1px solid rgba(167,139,250,0.35); font-size: 12.5px;
+    }
+
+    /* Right Slide-over Detail Drawer */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.42); z-index: 900; display: none;
+    }
+    .drawer-backdrop.open { display: block; }
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 95vw);
+      background: var(--bg-elev); border-left: 1px solid var(--border); z-index: 901;
+      display: flex; flex-direction: column; transform: translateX(100%);
+      transition: transform .2s cubic-bezier(.16,1,.3,1); box-shadow: -12px 0 40px rgba(0,0,0,0.45);
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 13px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .drawer-body { padding: 14px 16px; overflow: auto; flex: 1; }
+    .kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+    @media (max-width: 560px) { .kv-grid { grid-template-columns: 1fr; } }
+    .kv-item { background: var(--bg-input); border: 1px solid var(--border-soft); border-radius: 8px; padding: 7px 10px; }
+    .kv-k { font-size: 10.5px; color: var(--text-muted); }
+    .kv-v { font-size: 12.5px; font-weight: 600; font-family: var(--mono); margin-top: 2px; word-break: break-all; }
+
+    .spinner {
+      width: 13px; height: 13px; border: 2px solid var(--border); border-top-color: var(--accent);
+      border-radius: 50%; display: inline-block; animation: spin .75s linear infinite;
+      vertical-align: -2px; will-change: transform; flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .empty-state { text-align: center; padding: 32px 16px; color: var(--text-muted); font-size: 13px; }
+    th.sortable.active-sort { color: var(--accent); }
+
+    /* Non-blocking Toast Stack */
+    .toast-stack {
+      position: fixed; right: 18px; bottom: 18px; z-index: 1200;
+      display: flex; flex-direction: column; gap: 8px; max-width: min(390px, 92vw); pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto; padding: 10px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      background: var(--bg-elev); color: var(--text); border: 1px solid var(--border);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.42); display: flex; align-items: center; gap: 8px;
+      animation: toast-in .18s ease-out;
+    }
+    .toast.success { border-color: rgba(34,197,94,0.5); }
+    .toast.warn    { border-color: rgba(245,158,11,0.55); }
+    .toast.error   { border-color: rgba(239,68,68,0.55); }
+    .toast.info    { border-color: rgba(56,189,248,0.5); }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    .history-banner {
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 8px 14px; margin-bottom: 12px; border-radius: 10px; font-size: 12.5px;
+      background: var(--amber-soft); border: 1px solid rgba(245,158,11,0.4);
+    }
+    .history-banner.show { display: flex; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Compact Topbar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">CC</div>
+        <div>
+          <h1>CC Switch 厂商延迟测速 &amp; 指纹比对台</h1>
+          <div class="brand-meta">
+            <span class="pill green" id="dbBadge"><span class="dot"></span>同步 cc-switch...</span>
+            <span class="pill purple" id="mtBadge">ModelTrace 库加载中...</span>
+            <span class="pill" id="proxyBadge">代理: -</span>
+            <span class="pill" id="savedTimeBadge" style="display:none;"></span>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <label style="display:flex;align-items:center;gap:7px;font-size:13px">应用 <select class="btn" id="selApp" style="color:var(--accent);border-color:var(--accent)" title="仅切换测速配置，不修改 CC Switch"><option>读取中…</option></select></label>
+        <select id="selHistory" class="btn" style="max-width:190px;padding:6px 8px;" title="切换查看历史测速快照">
+          <option value="current">🕒 当前测速</option>
+        </select>
+        <button class="btn" id="btnReload" title="实时重新读取 ~/.cc-switch/cc-switch.db">↻ 刷新配置</button>
+        <button class="btn" id="btnSyncModels" title="实时请求各厂商 /v1/models 接口同步其实际支持的模型列表（免费不消耗额度）">📡 同步厂商模型</button>
+        <button class="btn" id="btnOpenBankModal" style="border-color:rgba(167,139,250,0.45);color:var(--purple);" title="从 GitHub 更新 ModelTrace 公开指纹库，或把你自己的官方实测录入本地基准库">🔄 更新指纹库</button>
+        <button class="btn" id="btnExportHtml" title="导出不含任何密钥的纯静态 HTML 测速报告">⬇ 导出 HTML</button>
+        <button class="btn" id="btnExportJson" title="导出 JSON">⬇ JSON</button>
+        <button class="btn" id="btnTheme" title="切换浅色/深色主题">◐</button>
+        <button class="btn" id="btnShutdown" style="color:var(--text-muted);" title="关闭本地后台测速服务进程">⏻</button>
+      </div>
+    </header>
+
+    <!-- 3 One-Click Scenario Presets -->
+    <section class="scenarios" id="scenarioCards">
+      <div class="sc-card active" data-preset="fast">
+        <div>
+          <div class="sc-title">⚡ 极速延迟测速 <span class="pill green">推荐日常</span></div>
+          <div class="sc-desc">几秒内测出全部厂商：通不通、首字 TTFT、总耗时、输出 TPS</div>
+          <div class="sc-meta">极速探针 · low 推理 · 1 轮 · 并发 5</div>
+        </div>
+        <button class="btn primary sm sc-run-btn" data-preset="fast">▶ 测</button>
+      </div>
+      <div class="sc-card" data-preset="checkup">
+        <div>
+          <div class="sc-title">🛡 协议与防降级体检 <span class="pill accent">综合</span></div>
+          <div class="sc-desc">测速 + 精确计算/反转校验 + 协议指纹 + 与官方基准相似度</div>
+          <div class="sc-meta">标准指纹探针 · low 推理 · 1 轮 · 并发 4</div>
+        </div>
+        <button class="btn sm sc-run-btn" data-preset="checkup">▶ 测</button>
+      </div>
+      <div class="sc-card" data-preset="modeltrace">
+        <div>
+          <div class="sc-title">🧬 ModelTrace 深度验真 <span class="pill purple">公开库</span></div>
+          <div class="sc-desc">用 22 模型公开基准库 3 轮联合开集归因，揪出调包与跨家族换皮</div>
+          <div class="sc-meta">ModelTrace v6 · low 推理 · 3 轮 · 并发 4</div>
+        </div>
+        <button class="btn sm sc-run-btn" data-preset="modeltrace">▶ 测</button>
+      </div>
+      <div class="sc-card" data-preset="pelican">
+        <div>
+          <div class="sc-title">🐦 鹈鹕骑车 SVG 盲测 <span class="pill amber">测降智</span></div>
+          <div class="sc-desc">经典 Pelican on a Bicycle 矢量绘图测试，画廊对比 + 结构评分，一眼看穿降智</div>
+          <div class="sc-meta">SVG 构图探针 · low 推理 · 1 轮 · 并发 4</div>
+        </div>
+        <button class="btn sm sc-run-btn" data-preset="pelican">▶ 测</button>
+      </div>
+    </section>
+
+    <!-- Slim Action Bar + Collapsible Advanced Settings -->
+    <section class="toolbar-card">
+      <div class="toolbar-main">
+        <div class="actions">
+          <button class="btn primary" id="btnRunAll">▶ 开始测试已选 (<span id="runCountText">0</span>)</button>
+          <button class="btn danger" id="btnStop" style="display:none;">■ 停止</button>
+          <button class="btn" id="btnRetryFailed" style="display:none;">↻ 仅重测失败 (<span id="failedCountText">0</span>)</button>
+          <div class="filter-chips" id="filterChips">
+            <button class="fchip active" data-filter="all">全部</button>
+            <button class="fchip" data-filter="ok">✅ 可用</button>
+            <button class="fchip" data-filter="fail">❌ 失败</button>
+          </div>
+          <input id="inpSearch" class="search-input" type="search" placeholder="🔍 搜厂商 / 模型 / 地址..." />
+        </div>
+
+        <div class="actions">
+          <select id="selBatchModel" class="btn" style="padding:6px 8px;" title="快速将所有厂商切换为同一个模型（或恢复各自默认）">
+            <option value="__keep__">模型: 按各行配置</option>
+            <option value="__reset__">↺ 全部恢复默认模型</option>
+          </select>
+          <span class="pill mono" id="cfgSummaryPill">low · 1轮 · 并发5</span>
+          <button class="btn" id="btnToggleAdv">⚙ 高级参数</button>
+        </div>
+      </div>
+
+      <!-- Collapsible Advanced Settings -->
+      <div class="adv-panel" id="advPanel">
+        <div class="adv-grid">
+          <div class="field">
+            <label>探针模板</label>
+            <select id="selProbe"></select>
+          </div>
+          <div class="field">
+            <label>推理强度 (reasoning.effort)</label>
+            <select id="selEffort">
+              <option value="low" selected>low (推荐·快速且少偏移)</option>
+              <option value="off">off / 不传 (最快首字)</option>
+              <option value="auto">auto (按各厂商 TOML 原配置)</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="xhigh">xhigh</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>并发数</label>
+            <select id="selConcurrency">
+              <option value="1">1 (串行最准)</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5" selected>5 (快速)</option>
+              <option value="99">全部并发</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>测试轮次 (取均值 / 联合归因)</label>
+            <select id="selRounds">
+              <option value="1" selected>1 轮</option>
+              <option value="2">2 轮</option>
+              <option value="3">3 轮 (ModelTrace 推荐)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>网络代理</label>
+            <select id="selProxy">
+              <option value="system" selected>自动 (系统代理)</option>
+              <option value="direct">直连 (不用代理)</option>
+              <option value="custom">自定义代理...</option>
+            </select>
+          </div>
+          <div class="field" id="customProxyField" style="display:none;">
+            <label>自定义代理地址</label>
+            <input id="inpCustomProxy" placeholder="http://127.0.0.1:7890" />
+          </div>
+          <div class="field">
+            <label>单次超时</label>
+            <select id="selTimeout">
+              <option value="45">45 秒</option>
+              <option value="90" selected>90 秒</option>
+              <option value="150">150 秒</option>
+            </select>
+          </div>
+        </div>
+        <div id="customPromptBox" style="display:none;margin-top:10px;">
+          <div class="field">
+            <label>自定义 Prompt</label>
+            <textarea id="inpCustomPrompt" rows="2" placeholder="输入自定义测试提示词..."></textarea>
+          </div>
+        </div>
+        <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <span id="probeDescText">-</span>
+          <span>🔒 所有密钥仅本地后端只读使用，结果自动保存在浏览器 localStorage</span>
+        </div>
+      </div>
+
+      <!-- Live Progress Banner -->
+      <div class="progress-bar-wrap" id="progressBanner">
+        <div class="progress-info">
+          <span id="progressText"><span class="spinner"></span> <span id="progressLabel">正在测速...</span></span>
+          <span style="display:flex;align-items:center;gap:8px;">
+            <button class="btn sm" id="btnProgressToGallery" style="display:none;padding:2px 8px;">🎨 查看鹈鹕画廊</button>
+            <span class="mono" id="progressElapsed">0.0 s</span>
+          </span>
+        </div>
+        <div class="progress-rail"><div class="progress-fill" id="progressFill"></div></div>
+      </div>
+    </section>
+
+    <!-- History Snapshot Notice Banner -->
+    <div class="history-banner" id="historyBanner">
+      <span id="historyBannerText">📌 正在查看历史测速快照</span>
+      <button class="btn sm primary" id="btnBackToCurrent">↩ 返回当前结果</button>
+    </div>
+
+    <!-- Compact KPIs -->
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-top"><span>可用率</span><span class="mono" id="kpiTestedCount">0/0</span></div>
+        <div class="kpi-val mono" id="kpiAvail">-</div>
+        <div class="kpi-sub" id="kpiAvailSub">点击上方场景卡片或「开始测试」</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>最快首字 (TTFT)</span><span class="pill amber">首字</span></div>
+        <div class="kpi-val mono" id="kpiBestTtft">-</div>
+        <div class="kpi-sub" id="kpiBestTtftName">-</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>最高输出 TPS</span><span class="pill green">TPS</span></div>
+        <div class="kpi-val mono" id="kpiBestTps">-</div>
+        <div class="kpi-sub" id="kpiBestTpsName">-</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>最短总耗时</span><span class="pill accent">总耗时</span></div>
+        <div class="kpi-val mono" id="kpiBestTotal">-</div>
+        <div class="kpi-sub" id="kpiBestTotalName">-</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>指纹与真伪状态</span><span class="pill purple">指纹</span></div>
+        <div class="kpi-val mono" id="kpiFpSummary">-</div>
+        <div class="kpi-sub" id="kpiFpSub">默认以官方账号作为 ★ 基准</div>
+      </div>
+    </section>
+
+    <!-- Tabs -->
+    <nav class="tabs">
+      <div class="tab-group">
+        <button class="tab-btn active" data-tab="overview">📊 测速榜单 &amp; 图表</button>
+        <button class="tab-btn" data-tab="svg">🎨 鹈鹕 SVG 画廊 <span class="pill amber" id="svgTabBadge" style="display:none;margin-left:3px;padding:0 6px;">0</span></button>
+        <button class="tab-btn" data-tab="fingerprint">🧬 指纹归因 &amp; 相似度矩阵</button>
+        <button class="tab-btn" data-tab="streams">⚡ 实时输出流</button>
+      </div>
+      <div class="actions">
+        <button class="btn sm ghost" id="btnSelectAll">全选</button>
+        <button class="btn sm ghost" id="btnSelectNone">全不选</button>
+        <button class="btn sm ghost" id="btnClearResults">清空结果</button>
+      </div>
+    </nav>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div class="tab-panel active" id="tab-overview">
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:30px;"><input type="checkbox" id="chkAll" checked /></th>
+                <th style="width:34px;text-align:center;">#</th>
+                <th>厂商（点 ★ 设为基准）</th>
+                <th>测试模型（可逐行切换）</th>
+                <th class="sortable" data-sort="ttft_ms" data-label="首字 TTFT">首字 TTFT ↕</th>
+                <th class="sortable" data-sort="total_ms" data-label="总耗时">总耗时 ↕</th>
+                <th class="sortable" data-sort="output_tps" data-label="输出 TPS">输出 TPS ↕</th>
+                <th class="sortable" data-sort="similarity" data-label="指纹结论 / 相对基准">指纹结论 / 相对基准 ↕</th>
+                <th style="width:108px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="providerTableBody">
+              <tr><td colspan="9" class="empty-state">正在连接本地后端加载 cc-switch 配置...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">⏱ 延迟瀑布排行（首字 + 生成）</div>
+            <div style="font-size:11px;color:var(--text-dim);">
+              <span style="color:#f59e0b;">■</span> 首字 TTFT &nbsp; <span style="color:#22c55e;">■</span> 生成耗时
+            </div>
+          </div>
+          <div class="chart-body" id="latencyChart">
+            <div class="empty-state">完成测速后自动生成延迟对比图</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">🚀 输出速度排行（Output TPS）</div>
+            <div style="font-size:11px;color:var(--text-dim);">tokens / s</div>
+          </div>
+          <div class="chart-body" id="tpsChart">
+            <div class="empty-state">完成测速后自动生成 TPS 排行榜</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: PELICAN SVG GALLERY -->
+    <div class="tab-panel" id="tab-svg">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>🐦 鹈鹕骑车 SVG 降智盲测画廊 (Pelican Riding a Bicycle)</span>
+            <span class="pill amber" id="svgGalleryCountPill">0 份作品</span>
+          </div>
+          <div class="actions">
+            <div class="filter-chips" id="svgBgChips" title="切换 SVG 预览画布底色">
+              <button class="fchip active" data-svg-bg="light">浅底</button>
+              <button class="fchip" data-svg-bg="dark">深底</button>
+              <button class="fchip" data-svg-bg="checker">棋盘</button>
+            </div>
+            <select id="selSvgSort" class="btn sm" title="画廊排序方式">
+              <option value="score">排序: 结构分从高到低</option>
+              <option value="total_ms">排序: 总耗时从快到慢</option>
+              <option value="ttft_ms">排序: 首字从快到慢</option>
+              <option value="default">排序: 厂商列表顺序</option>
+            </select>
+            <button class="btn sm" id="btnToggleBlind" title="隐藏厂商与模型名称并随机打乱，纯靠画质盲测对比">🙈 盲测模式</button>
+            <button class="btn sm primary" id="btnRunPelicanFromGallery">▶ 运行鹈鹕盲测</button>
+          </div>
+        </div>
+        <div style="padding:12px 14px;">
+          <div id="blindModeBanner" class="blind-banner" style="display:none;">
+            <span>🙈 <b>盲测模式已开启</b>：已隐藏厂商名称与模型信息并随机洗牌，先凭肉眼找出画得最好 / 疑似降智的作品，再点击揭晓答案！</span>
+            <button class="btn sm primary" id="btnRevealBlind">👀 揭晓厂商</button>
+          </div>
+          <div class="svg-gallery-grid" id="svgGalleryGrid">
+            <div class="empty-state" style="grid-column:1/-1;">
+              点击顶部「🐦 鹈鹕骑车 SVG 盲测」或右上角「▶ 运行鹈鹕盲测」，即可并行生成各厂商的「鹈鹕骑自行车」SVG 作品并在此横向对比。<br>
+              <span style="font-size:12px;color:var(--text-dim);">降智或被静默替换为小模型的接口通常会画出结构残缺、仅剩寥寥几笔或无法闭合的 SVG，一眼即可辨别。</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: FINGERPRINT & MODELTRACE -->
+    <div class="tab-panel" id="tab-fingerprint">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">
+            <span>🎯 ModelTrace 公开指纹基准库 (xqy2006/ModelTrace · MIT)</span>
+            <span class="pill purple" id="mtBankMetaBadge">加载中...</span>
+          </div>
+          <div class="actions">
+            <select id="selMtOpPoint" class="btn sm">
+              <option value="default" selected>阈值: 默认平衡档</option>
+              <option value="relaxed">阈值: 宽松召回档</option>
+              <option value="strict">阈值: 严格高精档</option>
+            </select>
+            <button class="btn sm" id="btnSyncModelTrace">🔄 从 GitHub 同步最新库</button>
+          </div>
+        </div>
+        <div class="mt-model-list" id="mtModelChips"></div>
+        <div id="mtAttributionContainer">
+          <div class="empty-state">点击顶部「🧬 ModelTrace 深度验真」运行后，此处展示每个厂商的官方库开集归因与防调包判定</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">🧬 协议指纹同源聚类</div>
+          <span style="font-size:12px;color:var(--text-dim);">相同颜色哈希代表返回模型、ID 规范、SSE 事件流与网关栈一致</span>
+        </div>
+        <div id="clusterContainer">
+          <div class="empty-state">完成测试后自动按协议指纹聚类</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">📐 厂商两两综合相似度矩阵</div>
+          <span style="font-size:12px;color:var(--text-dim);">点击任意格子即可在下方展开逐项协议与文本 Diff</span>
+        </div>
+        <div class="table-wrap" id="matrixContainer">
+          <div class="empty-state">完成至少 2 个厂商的测试后生成矩阵</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">🔬 双厂商逐项深度比对器</div>
+        </div>
+        <div class="diff-toolbar">
+          <span style="font-size:12px;font-weight:700;color:var(--accent);">厂商 A:</span>
+          <select id="selDiffA"></select>
+          <span style="font-size:12px;font-weight:700;color:var(--purple);">VS 厂商 B:</span>
+          <select id="selDiffB"></select>
+          <span id="diffScoreBadges" style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;"></span>
+        </div>
+        <div id="diffDetailContainer">
+          <div class="empty-state">选择两个已完成测试的厂商即可并排比对</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: LIVE STREAMS -->
+    <div class="tab-panel" id="tab-streams">
+      <div class="stream-grid" id="streamGrid">
+        <div class="empty-state" style="grid-column:1/-1;">运行测速后，此处实时展示各厂商流式输出与状态</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Slide-over Detail Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="detailDrawer">
+    <div class="drawer-head">
+      <div class="card-title" id="drawerTitle">厂商详情</div>
+      <div class="actions">
+        <button class="btn sm" id="btnDrawerEnroll" style="display:none;color:var(--purple);border-color:rgba(167,139,250,0.45);" title="将此实测结果录入本地自建官方指纹库">⭐ 录入指纹库</button>
+        <button class="btn sm" id="btnDrawerRetest">▶ 重测此项</button>
+        <button class="btn sm" id="btnCloseDrawer">✕ 关闭</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- SVG Lightbox / Side-by-Side Comparison Modal -->
+  <div class="drawer-backdrop" id="svgModalBackdrop" style="display:none;align-items:center;justify-content:center;padding:18px;z-index:960;">
+    <div style="background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;width:min(1180px,96vw);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.58);">
+      <div class="drawer-head">
+        <div class="card-title" id="svgModalTitle">🐦 SVG 放大预览与对比</div>
+        <div class="actions">
+          <button class="btn sm" id="btnSvgPrev" title="上一份作品 (←)">←</button>
+          <button class="btn sm" id="btnSvgNext" title="下一份作品 (→)">→</button>
+          <div class="filter-chips" id="svgModalBgChips" title="切换预览画布底色">
+            <button class="fchip active" data-svg-bg="light">浅底</button>
+            <button class="fchip" data-svg-bg="dark">深底</button>
+            <button class="fchip" data-svg-bg="checker">棋盘</button>
+          </div>
+          <select id="selSvgCompare" class="btn sm" style="max-width:210px;" title="选择另一厂商并排对比画质">
+            <option value="">单图放大模式</option>
+          </select>
+          <button class="btn sm" id="btnSvgModalCopy" title="复制 SVG 源码到剪贴板">📋 复制</button>
+          <button class="btn sm" id="btnSvgModalDownload">⬇ .svg</button>
+          <button class="btn sm" id="btnCloseSvgModal">✕ 关闭</button>
+        </div>
+      </div>
+      <div class="drawer-body" id="svgModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- Fingerprint Bank Manager Modal -->
+  <div class="drawer-backdrop" id="bankModalBackdrop" style="display:none;align-items:center;justify-content:center;padding:18px;z-index:950;">
+    <div style="background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;width:min(760px,95vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.55);">
+      <div class="drawer-head">
+        <div class="card-title">🔄 指纹库管理与更新（公开库 + 本地自建官方库）</div>
+        <button class="btn sm" id="btnCloseBankModal">✕ 关闭</button>
+      </div>
+      <div class="drawer-body">
+        <div class="cluster-box" style="margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div>
+              <strong style="font-size:13.5px;">1. ModelTrace 公开指纹库 (GitHub: xqy2006/ModelTrace)</strong>
+              <div class="sub-val mono" id="bankModalPublicInfo">加载中...</div>
+            </div>
+            <button class="btn primary sm" id="btnModalSyncGithub">🔄 立即从 GitHub 更新</button>
+          </div>
+          <div id="bankSyncStatus" style="font-size:12px;color:var(--text-dim);"></div>
+        </div>
+
+        <div class="cluster-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div>
+              <strong style="font-size:13.5px;">2. 本地自建官方基准库 (custom_bank.json)</strong>
+              <div class="sub-val">公开库尚未收录的新模型（如 gpt-6.3-astra），可将你官方账号的 ModelTrace 实测录入此处，永久用于对比中转站！</div>
+            </div>
+            <button class="btn sm" id="btnEnrollBaseline" style="color:var(--purple);border-color:rgba(167,139,250,0.45);">⭐ 录入当前 ★ 基准实测</button>
+          </div>
+          <div id="customBankList" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = location.protocol === "file:" ? "http://127.0.0.1:18923" : "";
+    const appKey = "cc_benchmark_app";
+    const THEME_KEY = "cc_benchmark_theme";
+    const NET_CFG_KEY = "cc_benchmark_net_cfg";
+    const app = localStorage.getItem(appKey) || "codex";
+    const STORAGE_KEY = "codex_bench_studio_v2" + (app === "codex" ? "" : "_" + app);
+    document.getElementById("selApp").addEventListener("change", e => {
+      if (state.running || Object.values(state.liveState).some(x => x.status === "running")) {
+        e.target.value = app;
+        showToast("请先停止测速，再切换应用。", "warn");
+        return;
+      }
+      localStorage.setItem(appKey, e.target.value);
+      location.reload();
+    });
+    const $ = (id) => document.getElementById(id);
+
+    function applyTheme(theme) {
+      const t = theme === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = t;
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", t === "light" ? "#f3f6fb" : "#090d14");
+      try { localStorage.setItem(THEME_KEY, t); } catch {}
+    }
+    applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+
+    function showToast(msg, type = "info", duration = 3200) {
+      const stack = $("toastStack");
+      if (!stack) return;
+      const icons = { success: "✅", warn: "⚠", error: "❌", info: "ℹ" };
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.innerHTML = `<span>${icons[type] || "ℹ"}</span><span style="word-break:break-word;">${esc(msg)}</span>`;
+      stack.appendChild(el);
+      const remove = () => { el.style.opacity = "0"; el.style.transition = "opacity .18s"; setTimeout(() => el.remove(), 190); };
+      el.addEventListener("click", remove);
+      setTimeout(remove, duration);
+    }
+
+    async function copyText(text, label = "内容") {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+        }
+        showToast(`已复制${label}到剪贴板`, "success", 2000);
+      } catch {
+        showToast(`复制${label}失败`, "error");
+      }
+    }
+
+    function saveNetConfig() {
+      try {
+        localStorage.setItem(NET_CFG_KEY, JSON.stringify({
+          proxy_mode: $("selProxy")?.value || "system",
+          proxy_url: $("inpCustomProxy")?.value.trim() || "",
+          timeout_s: $("selTimeout")?.value || "90",
+        }));
+      } catch {}
+      updateProxyBadge();
+    }
+
+    function restoreNetConfig() {
+      try {
+        const raw = localStorage.getItem(NET_CFG_KEY);
+        if (!raw) return;
+        const cfg = JSON.parse(raw);
+        if (cfg.proxy_mode && [...$("selProxy").options].some(o => o.value === cfg.proxy_mode)) {
+          $("selProxy").value = cfg.proxy_mode;
+        }
+        if (typeof cfg.proxy_url === "string") $("inpCustomProxy").value = cfg.proxy_url;
+        if (cfg.timeout_s && [...$("selTimeout").options].some(o => o.value === String(cfg.timeout_s))) {
+          $("selTimeout").value = String(cfg.timeout_s);
+        }
+        $("customProxyField").style.display = $("selProxy").value === "custom" ? "block" : "none";
+      } catch {}
+    }
+
+    function updateProxyBadge() {
+      const mode = $("selProxy")?.value || "system";
+      const custom = $("inpCustomProxy")?.value.trim() || "";
+      if (mode === "direct") $("proxyBadge").textContent = "代理: 直连";
+      else if (mode === "custom") $("proxyBadge").textContent = custom ? `代理: ${custom}` : "代理: 自定义(未填)";
+      else $("proxyBadge").textContent = state.systemProxy ? `代理: ${state.systemProxy}` : "代理: 直连";
+    }
+
+    const PRESETS = {
+      fast:       { probe_id: "speed_fast",      effort: "low", rounds: 1, concurrency: 5 },
+      checkup:    { probe_id: "fingerprint_std", effort: "low", rounds: 1, concurrency: 4 },
+      modeltrace: { probe_id: "modeltrace_v6",   effort: "low", rounds: 3, concurrency: 4 },
+      pelican:    { probe_id: "pelican_svg",     effort: "low", rounds: 1, concurrency: 4 },
+    };
+
+    const state = {
+      providers: [],
+      probes: [],
+      allModels: [],
+      systemProxy: "",
+      activePreset: "fast",
+      selectedIds: new Set(),
+      modelOverrides: {},   // providerId -> custom model string
+      results: {},          // providerId -> aggregated result
+      roundHistory: {},     // providerId -> [round1, ...]
+      liveState: {},        // providerId -> { status, stage, startedAt, ttfb_ms, ttft_ms, live_tps, preview, chars, round, totalRounds }
+      history: [],          // saved snapshots [{ id, label, savedAt, results, roundHistory, preset }]
+      viewingHistoryId: "current",
+      filter: "all",
+      searchQuery: "",
+      sortKey: null,
+      sortDir: "asc",
+      baselineId: "",
+      diffA: "",
+      diffB: "",
+      drawerProviderId: null,
+      running: false,
+      batchStartAt: 0,
+      batchTotal: 0,
+      batchDone: 0,
+      abortControllers: [],
+      providerControllers: {}, // providerId -> AbortController
+      mtCore: null,
+      mtBank: null,
+      customBank: { models: {} },
+      mtOperatingPoint: "default",
+      mtResults: {},
+      svgBg: "light",
+      svgSort: "score",
+      svgBlind: false,
+      svgBlindOrder: [],
+      svgModalPid: null,
+      svgComparePid: "",
+      tickTimer: null,
+    };
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function fmtMs(v) {
+      if (v == null || isNaN(v)) return "-";
+      return v >= 1000 ? (v / 1000).toFixed(2) + " s" : Math.round(v) + " ms";
+    }
+    function fmtTps(v) {
+      if (v == null || isNaN(v) || v <= 0) return "-";
+      return Number(v).toFixed(1) + " tok/s";
+    }
+    function hashColor(hexStr) {
+      if (!hexStr) return { bg: "rgba(100,116,139,0.16)", fg: "#94a3b8", bd: "rgba(100,116,139,0.35)" };
+      let n = 0;
+      for (let i = 0; i < hexStr.length; i++) n = (n * 31 + hexStr.charCodeAt(i)) % 360;
+      return { bg: `hsla(${n},75%,52%,0.16)`, fg: `hsl(${n},82%,68%)`, bd: `hsla(${n},75%,52%,0.42)` };
+    }
+
+    // ===================== Safe SVG Extraction & Rendering =====================
+    function extractSanitizedSvg(text) {
+      if (!text || typeof text !== "string") return null;
+      const m = text.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
+      if (!m) return null;
+      const rawSvg = m[0];
+      // Defense-in-depth sanitization before embedding as data:image/svg+xml inside <img>
+      let safe = rawSvg
+        .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+        .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, "")
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+        .replace(/\b(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|data:(?!image\/))[^"]*"|'\s*(?:javascript:|https?:|data:(?!image\/))[^']*')/gi, "");
+      if (!/\bxmlns\s*=/i.test(safe.slice(0, 300))) {
+        safe = safe.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      if (/\bxlink:/i.test(safe) && !/\bxmlns:xlink\s*=/i.test(safe.slice(0, 400))) {
+        safe = safe.replace(/<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+      }
+      // If root <svg> has numeric width/height without viewBox, synthesize viewBox so preview scales cleanly
+      const openTagMatch = safe.match(/<svg\b[^>]*>/i);
+      if (openTagMatch && !/\bviewBox\s*=/i.test(openTagMatch[0])) {
+        const wm = openTagMatch[0].match(/\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
+        const hm = openTagMatch[0].match(/\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
+        if (wm && hm && Number(wm[1]) > 0 && Number(hm[1]) > 0) {
+          safe = safe.replace(/<svg\b/i, `<svg viewBox="0 0 ${wm[1]} ${hm[1]}"`);
+        }
+      }
+      const dataUri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(safe);
+      return { rawSvg, safeSvg: safe, dataUri };
+    }
+
+    function getSvgMeta(r) {
+      if (!r || !r.ok) return null;
+      if (r.fingerprint?.svg_meta) return r.fingerprint.svg_meta;
+      if (r.probe_id === "pelican_svg" || /<svg\b/i.test(r.output_text || "")) {
+        const extracted = extractSanitizedSvg(r.output_text || "");
+        const hasOpen = /<svg\b/i.test(r.output_text || "");
+        if (!extracted) {
+          return {
+            has_svg: false, truncated: hasOpen, valid_xml: false, has_viewbox: false,
+            primitives: 0, paths: 0, curves: 0, colors: 0, gradients: 0, byte_len: 0,
+            score: hasOpen ? 5 : 0, tier: hasOpen ? "F 截断/残缺" : "F 无有效SVG", tier_class: "red",
+            parse_error: hasOpen ? "SVG 未闭合" : "未检测到 <svg> 标签",
+          };
+        }
+        return {
+          has_svg: true, truncated: false, valid_xml: true, has_viewbox: /viewBox\s*=/i.test(extracted.rawSvg),
+          primitives: (extracted.rawSvg.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length,
+          paths: (extracted.rawSvg.match(/<path\b/gi) || []).length,
+          curves: 0, colors: 0, gradients: 0, byte_len: extracted.rawSvg.length,
+          score: 60, tier: "已生成", tier_class: "accent", parse_error: "",
+        };
+      }
+      return null;
+    }
+
+    function downloadSvgForProvider(pid) {
+      const r = state.results[pid];
+      const extracted = extractSanitizedSvg(r?.output_text || "");
+      if (!extracted) { showToast("该结果不包含可导出的完整 SVG。", "warn"); return; }
+      const slug = (r.provider_name || pid).replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]+/g, "_");
+      const modelSlug = (r.returned_model || r.requested_model || "model").replace(/[^a-zA-Z0-9_\-.]+/g, "_");
+      downloadFile(`pelican-${slug}-${modelSlug}.svg`, extracted.safeSvg, "image/svg+xml;charset=utf-8");
+      showToast("已开始下载 .svg 文件", "success", 2000);
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tabName));
+    }
+
+    // ===================== Persistence =====================
+    function saveStateToStorage(saveSnapshot = false) {
+      try {
+        if (saveSnapshot && Object.keys(state.results).length > 0) {
+          const okCnt = Object.values(state.results).filter(r => r.ok).length;
+          const totCnt = Object.keys(state.results).length;
+          const now = new Date();
+          const label = `${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${state.activePreset} (${okCnt}/${totCnt})`;
+          state.history.unshift({
+            id: String(Date.now()),
+            label,
+            savedAt: now.toISOString(),
+            preset: state.activePreset,
+            results: structuredClone(state.results),
+            roundHistory: structuredClone(state.roundHistory),
+          });
+          state.history = state.history.slice(0, 10);
+        }
+        const buildPayload = () => ({
+          modelOverrides: state.modelOverrides,
+          baselineId: state.baselineId,
+          activePreset: state.activePreset,
+          results: state.results,
+          roundHistory: state.roundHistory,
+          history: state.history,
+          savedAt: new Date().toISOString(),
+        });
+        let payload = buildPayload();
+        // Guard against localStorage QuotaExceededError (e.g. multiple rounds of large SVGs)
+        while (true) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            break;
+          } catch (quotaErr) {
+            if (state.history.length > 0) {
+              state.history.pop();
+              payload = buildPayload();
+            } else {
+              break;
+            }
+          }
+        }
+        renderHistorySelector();
+        updateSavedBadge(payload.savedAt);
+      } catch {}
+    }
+
+    function restoreStateFromStorage(resultsOnly = false) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (!resultsOnly) {
+          if (data.modelOverrides) state.modelOverrides = data.modelOverrides;
+          if (data.baselineId) state.baselineId = data.baselineId;
+          if (data.activePreset && PRESETS[data.activePreset]) state.activePreset = data.activePreset;
+          if (Array.isArray(data.history)) state.history = data.history;
+        }
+        state.results = data.results || {};
+        state.roundHistory = data.roundHistory || {};
+        if (data.savedAt && Object.keys(state.results).length) updateSavedBadge(data.savedAt);
+      } catch {}
+    }
+
+    function updateHistoryBanner() {
+      const banner = $("historyBanner");
+      if (!banner) return;
+      if (state.viewingHistoryId !== "current") {
+        const snap = state.history.find(h => h.id === state.viewingHistoryId);
+        $("historyBannerText").textContent = `📌 正在查看历史快照：${snap?.label || state.viewingHistoryId}（只读查看，重新测速将自动切回当前）`;
+        banner.classList.add("show");
+      } else {
+        banner.classList.remove("show");
+      }
+    }
+
+    function updateSavedBadge(iso) {
+      const b = $("savedTimeBadge");
+      if (!iso) { b.style.display = "none"; return; }
+      const d = new Date(iso);
+      b.style.display = "inline-flex";
+      b.textContent = `上次测速: ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    }
+
+    function renderHistorySelector() {
+      const sel = $("selHistory");
+      sel.innerHTML = `<option value="current">🕒 当前结果 (${Object.keys(state.results).length})</option>`
+        + state.history.map(h => `<option value="${esc(h.id)}">📌 ${esc(h.label)}</option>`).join("");
+      sel.value = state.viewingHistoryId;
+    }
+
+    // ===================== Similarity & ModelTrace =====================
+    function jaccardSet(a, b) {
+      const sa = new Set(a || []), sb = new Set(b || []);
+      if (!sa.size && !sb.size) return 1;
+      let inter = 0;
+      for (const x of sa) if (sb.has(x)) inter++;
+      const u = sa.size + sb.size - inter;
+      return u ? inter / u : 0;
+    }
+    function charNgrams(text, n = 2) {
+      const clean = (text || "").replace(/\s+/g, " ").trim().toLowerCase();
+      const set = new Set();
+      if (clean.length < n) { if (clean) set.add(clean); return set; }
+      for (let i = 0; i <= clean.length - n; i++) set.add(clean.slice(i, i + n));
+      return set;
+    }
+    function computeTextSimilarity(t1, t2) {
+      const a = (t1 || "").replace(/\s+/g, " ").trim(), b = (t2 || "").replace(/\s+/g, " ").trim();
+      if (!a && !b) return 1;
+      if (!a || !b) return 0;
+      if (a === b) return 1;
+      const g2 = jaccardSet(charNgrams(a, 2), charNgrams(b, 2));
+      const g3 = jaccardSet(charNgrams(a, 3), charNgrams(b, 3));
+      const lr = Math.min(a.length, b.length) / Math.max(a.length, b.length);
+      return 0.45 * g2 + 0.40 * g3 + 0.15 * lr;
+    }
+    function computeNumberJsSimilarity(numsA, numsB) {
+      const dim = 355, alpha = 0.5;
+      const cA = new Float64Array(dim).fill(alpha), cB = new Float64Array(dim).fill(alpha);
+      let sA = dim * alpha, sB = dim * alpha;
+      for (const n of numsA) if (n >= 1 && n <= dim) { cA[n - 1] += 1; sA += 1; }
+      for (const n of numsB) if (n >= 1 && n <= dim) { cB[n - 1] += 1; sB += 1; }
+      let jsd = 0;
+      for (let i = 0; i < dim; i++) {
+        const p = cA[i] / sA, q = cB[i] / sB, m = 0.5 * (p + q);
+        if (p > 0) jsd += 0.5 * p * Math.log2(p / m);
+        if (q > 0) jsd += 0.5 * q * Math.log2(q / m);
+      }
+      return Math.max(0, Math.min(1, 1 - Math.sqrt(Math.max(0, jsd))));
+    }
+    function computeProtocolSimilarity(r1, r2) {
+      const f1 = r1.fingerprint || {}, f2 = r2.fingerprint || {};
+      let score = 0;
+      const m1 = (r1.returned_model || "").toLowerCase(), m2 = (r2.returned_model || "").toLowerCase();
+      if (m1 && m2) score += m1 === m2 ? 25 : (m1.startsWith(m2) || m2.startsWith(m1) ? 18 : 0);
+      else if (!m1 && !m2) score += 12;
+      if (f1.id_style === f2.id_style) score += 18;
+      else if ((f1.id_style || "").split("_")[0] === (f2.id_style || "").split("_")[0]) score += 9;
+      score += 12 * jaccardSet(f1.item_id_prefixes, f2.item_id_prefixes);
+      score += 20 * jaccardSet(f1.event_sequence, f2.event_sequence);
+      score += 15 * (0.6 * jaccardSet(f1.usage_keys, f2.usage_keys) + 0.4 * (f1.has_reasoning === f2.has_reasoning ? 1 : 0));
+      if (f1.wire_protocol === f2.wire_protocol) score += 5;
+      if (f1.server_family === f2.server_family) score += 5;
+      return score / 100;
+    }
+    function computeOverallSimilarity(r1, r2) {
+      if (!r1 || !r2 || !r1.ok || !r2.ok) return null;
+      const proto = computeProtocolSimilarity(r1, r2);
+      let text = computeTextSimilarity(r1.output_text, r2.output_text);
+      let metricLabel = "输出文本";
+      if (state.mtCore) {
+        const n1 = state.mtCore.parseNumbers(r1.output_text || "");
+        const n2 = state.mtCore.parseNumbers(r2.output_text || "");
+        if (n1.length >= 80 && n2.length >= 80) {
+          text = computeNumberJsSimilarity(n1, n2);
+          metricLabel = "数值分布 JS";
+        }
+      }
+      return {
+        proto: Math.round(proto * 100),
+        text: Math.round(text * 100),
+        combined: Math.round((0.55 * proto + 0.45 * text) * 100),
+        metricLabel,
+      };
+    }
+    function buildHighlightDiff(textA, textB) {
+      const segA = (textA || "").split(/(\s+|[，。；：、\n])/).filter(Boolean);
+      const segB = (textB || "").split(/(\s+|[，。；：、\n])/).filter(Boolean);
+      const setB = new Set(segB.map(s => s.trim()).filter(Boolean));
+      const setA = new Set(segA.map(s => s.trim()).filter(Boolean));
+      return {
+        htmlA: segA.map(t => !t.trim() ? esc(t) : (setB.has(t.trim()) ? esc(t) : `<span class="diff-del">${esc(t)}</span>`)).join(""),
+        htmlB: segB.map(t => !t.trim() ? esc(t) : (setA.has(t.trim()) ? esc(t) : `<span class="diff-add">${esc(t)}</span>`)).join(""),
+      };
+    }
+
+    function getBaselineId() {
+      if (state.baselineId && state.results[state.baselineId]?.ok) return state.baselineId;
+      const oks = Object.values(state.results).filter(r => r.ok);
+      if (!oks.length) return state.baselineId || (state.providers.find(p => p.id === "codex-official")?.id || "");
+      const official = oks.find(r => r.provider_id === "codex-official");
+      if (official) return official.provider_id;
+      return [...oks].sort((a, b) => a.metrics.ttft_ms - b.metrics.ttft_ms)[0].provider_id;
+    }
+
+    function computeCountsJsSimilarity(countsA, countsB) {
+      const dim = 355, alpha = 0.5;
+      let sA = 0, sB = 0;
+      for (let i = 0; i < dim; i++) { sA += (countsA[i] || 0) + alpha; sB += (countsB[i] || 0) + alpha; }
+      let jsd = 0;
+      for (let i = 0; i < dim; i++) {
+        const p = ((countsA[i] || 0) + alpha) / sA;
+        const q = ((countsB[i] || 0) + alpha) / sB;
+        const m = 0.5 * (p + q);
+        if (p > 0) jsd += 0.5 * p * Math.log2(p / m);
+        if (q > 0) jsd += 0.5 * q * Math.log2(q / m);
+      }
+      return Math.max(0, Math.min(1, 1 - Math.sqrt(Math.max(0, jsd))));
+    }
+
+    async function loadCustomBank() {
+      try {
+        const res = await fetch(`${API_BASE}/api/custom-bank`);
+        const data = await res.json();
+        if (data.ok && data.bank) state.customBank = data.bank;
+      } catch {}
+      renderCustomBankList();
+      recomputeAllModelTrace();
+      renderAll();
+    }
+
+    function renderCustomBankList() {
+      const box = $("customBankList");
+      if (!box) return;
+      const entries = Object.values(state.customBank?.models || {});
+      if (!entries.length) {
+        box.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:6px 0;">暂无本地自建官方基准。先用「🧬 ModelTrace 深度验真」测完你的官方账号，再点右上角「⭐ 录入」即可保存。</div>`;
+        return;
+      }
+      box.innerHTML = entries.map(e => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;background:var(--bg-card);border:1px solid var(--border-soft);border-radius:8px;margin-bottom:6px;">
+          <div>
+            <strong class="mono">${esc(e.model_id)}</strong>
+            <span class="pill green" style="margin-left:6px;">${e.sample_rounds} 轮 · ${e.total_numbers} 数</span>
+            <div class="sub-val mono">来源: ${esc(e.source_provider)} · #${esc(e.protocol_hash || "-")} · ${esc((e.updated_at || "").slice(0, 16).replace("T", " "))}</div>
+          </div>
+          <button class="btn sm danger btn-del-custom" data-model="${esc(e.model_id)}">删除</button>
+        </div>`).join("");
+      box.querySelectorAll(".btn-del-custom").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const m = btn.dataset.model;
+          await fetch(`${API_BASE}/api/custom-bank?model=${encodeURIComponent(m)}`, { method: "DELETE" });
+          await loadCustomBank();
+        });
+      });
+    }
+
+    async function enrollProviderToCustomBank(providerId) {
+      const r = state.results[providerId];
+      if (!r || !r.ok) { showToast("请先完成该厂商的 ModelTrace 测试。", "warn"); return; }
+      const rounds = (state.roundHistory[providerId] || []).filter(x => x.ok);
+      const outputs = rounds.length ? rounds.map(x => x.output_text || "") : [r.output_text || ""];
+      const modelId = r.returned_model || r.requested_model;
+      try {
+        const res = await fetch(`${API_BASE}/api/custom-bank`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model_id: modelId,
+            provider_name: r.provider_name,
+            protocol_hash: r.fingerprint?.protocol_hash || "",
+            id_style: r.fingerprint?.id_style || "",
+            outputs,
+            merge: true,
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "录入失败");
+        state.customBank = data.bank;
+        renderCustomBankList();
+        recomputeAllModelTrace();
+        renderAll();
+        const saved = data.bank.models[modelId];
+        showToast(`已录入「${modelId}」到本地官方指纹库（${saved.sample_rounds}轮 · ${saved.total_numbers}数）`, "success", 4200);
+      } catch (e) {
+        showToast("录入失败: " + e.message, "error", 4500);
+      }
+    }
+
+    async function loadModelTraceEngine(forceReload = false) {
+      try {
+        const bust = forceReload ? `?t=${Date.now()}` : "";
+        if (!state.mtCore || forceReload) {
+          state.mtCore = await import(`${API_BASE}/modeltrace/fingerprint-core.js${bust}`);
+        }
+        const res = await fetch(`${API_BASE}/modeltrace/unified_bank.json${bust}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        state.mtBank = await res.json();
+        const models = state.mtBank.models || [];
+        const builtDate = (state.mtBank.built_at || "").slice(0, 10);
+        const customCnt = Object.keys(state.customBank?.models || {}).length;
+        $("mtBadge").className = "pill purple";
+        $("mtBadge").textContent = `指纹库 · ${models.length}公开${customCnt ? "+" + customCnt + "自建" : ""} (${builtDate})`;
+        $("mtBankMetaBadge").textContent = `${models.length} 模型 · ${builtDate}`;
+        if ($("bankModalPublicInfo")) {
+          $("bankModalPublicInfo").textContent = `当前版本: ${state.mtBank.schema} · 构建于 ${builtDate} · 共 ${models.length} 个模型`;
+        }
+        renderModelTraceBankChips();
+        recomputeAllModelTrace();
+        renderAll();
+      } catch (err) {
+        $("mtBadge").className = "pill amber";
+        $("mtBadge").textContent = "ModelTrace 未就绪";
+      }
+    }
+
+    function renderModelTraceBankChips() {
+      const box = $("mtModelChips");
+      if (!state.mtBank?.models?.length) return;
+      const gpt = state.mtBank.models.filter(m => m.family === "gpt");
+      const claude = state.mtBank.models.filter(m => m.family !== "gpt");
+      box.innerHTML = `<span style="font-size:11px;font-weight:700;color:var(--accent);">GPT (${gpt.length}):</span>`
+        + gpt.map(m => `<span class="pill accent">${esc(m.id)}</span>`).join("")
+        + `<span style="font-size:11px;font-weight:700;color:var(--amber);margin-left:8px;">Claude (${claude.length}):</span>`
+        + claude.map(m => `<span class="pill amber">${esc(m.id)}</span>`).join("");
+    }
+
+    function evaluateModelTraceForProvider(providerId) {
+      if (!state.mtCore || !state.mtBank) return null;
+      const rounds = (state.roundHistory[providerId] || []).filter(r => r && r.ok);
+      const latest = state.results[providerId];
+      if (!rounds.length && (!latest || !latest.ok)) return null;
+      const outputs = rounds.length ? rounds.map(r => r.output_text || "") : [latest.output_text || ""];
+      const validCounts = outputs.map(t => state.mtCore.parseNumbers(t).length);
+      const usable = outputs.filter((_, i) => validCounts[i] >= 80);
+      if (!usable.length) return null;
+
+      try {
+        const analysis = state.mtCore.analyzeGlobalOutputs(
+          usable.map(text => ({ text })),
+          state.mtBank,
+          { operatingPoint: state.mtOperatingPoint }
+        );
+        const inBankIds = new Set((state.mtBank.models || []).map(m => m.id.toLowerCase()));
+        const claimed = (latest?.requested_model || "").toLowerCase().trim();
+        const inBank = inBankIds.has(claimed);
+        const pct = Math.round((analysis.probability || 0) * 100);
+        const uPct = Math.round((analysis.unknown_probability || 0) * 100);
+
+        let verdict = "uncertain", verdictLabel = "", verdictClass = "amber";
+        if (analysis.decision === "accept" && analysis.accepted_model) {
+          const acc = analysis.accepted_model.toLowerCase();
+          const claimedFamily = claimed.includes("claude") ? "claude" : (/(gpt|o3|o4|codex)/.test(claimed) ? "gpt" : "");
+          const accFamily = (analysis.results?.[0]?.family || "").toLowerCase();
+          if (acc === claimed || acc.startsWith(claimed + "-") || claimed.startsWith(acc + "-")) {
+            verdict = "match"; verdictLabel = `✅ 归因 ${analysis.accepted_model_name} (${pct}%)`; verdictClass = "green";
+          } else if (!inBank) {
+            if (claimedFamily && accFamily && claimedFamily !== accFamily) {
+              verdict = "mismatch"; verdictLabel = `🚨 跨家族异常→${analysis.accepted_model_name} (${pct}%)`; verdictClass = "red";
+            } else {
+              verdict = "out_of_bank"; verdictLabel = `ℹ 库未收录·近 ${analysis.accepted_model_name} (${pct}%)`; verdictClass = "purple";
+            }
+          } else {
+            verdict = "mismatch"; verdictLabel = `🚨 疑似调包→${analysis.accepted_model_name} (${pct}%)`; verdictClass = "red";
+          }
+        } else {
+          if (!inBank) {
+            verdict = "out_of_bank"; verdictLabel = `🆕 库外新模型 (pU ${uPct}% · 近 ${analysis.prediction_name})`; verdictClass = "purple";
+          } else {
+            verdict = "uncertain"; verdictLabel = `⚠ 待复测 (最高 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`; verdictClass = "amber";
+          }
+        }
+        // Also compare against local custom official bank if present
+        let customMatch = null;
+        const customModels = Object.values(state.customBank?.models || {});
+        if (customModels.length) {
+          const pooled = new Array(355).fill(0);
+          for (const txt of usable) {
+            for (const n of state.mtCore.parseNumbers(txt)) if (n >= 1 && n <= 355) pooled[n - 1] += 1;
+          }
+          const exactCustom = customModels.find(cm => cm.model_id.toLowerCase() === claimed);
+          const target = exactCustom || customModels.reduce((best, cm) => {
+            const s = computeCountsJsSimilarity(pooled, cm.counts);
+            return (!best || s > best.sim) ? { cm, sim: s } : best;
+          }, null)?.cm;
+          if (target) {
+            const jsPct = Math.round(computeCountsJsSimilarity(pooled, target.counts) * 100);
+            customMatch = { model_id: target.model_id, js_pct: jsPct, exact_name: target.model_id.toLowerCase() === claimed };
+          }
+        }
+
+        return {
+          ...analysis,
+          total_valid_numbers: validCounts.reduce((a, b) => a + b, 0),
+          claimed_model: latest?.requested_model || "",
+          claimed_in_bank: inBank,
+          custom_match: customMatch,
+          verdict, verdict_label: verdictLabel, verdict_class: verdictClass,
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    function recomputeAllModelTrace() {
+      state.mtResults = {};
+      for (const pid of Object.keys(state.results)) {
+        const res = evaluateModelTraceForProvider(pid);
+        if (res) state.mtResults[pid] = res;
+      }
+    }
+
+    // ===================== Presets & Config =====================
+    function applyPreset(name) {
+      const p = PRESETS[name];
+      if (!p) return;
+      state.activePreset = name;
+      if ([...$("selProbe").options].some(o => o.value === p.probe_id)) $("selProbe").value = p.probe_id;
+      $("selEffort").value = p.effort;
+      $("selRounds").value = String(p.rounds);
+      $("selConcurrency").value = String(p.concurrency);
+
+      document.querySelectorAll(".sc-card").forEach(c => c.classList.toggle("active", c.dataset.preset === name));
+      document.querySelectorAll(".sc-run-btn").forEach(b => b.classList.toggle("primary", b.dataset.preset === name));
+      updateConfigSummary();
+    }
+
+    function updateConfigSummary() {
+      const probeId = $("selProbe").value;
+      $("customPromptBox").style.display = probeId === "custom" ? "block" : "none";
+      const probeObj = state.probes.find(x => x.id === probeId);
+      $("probeDescText").textContent = probeId === "custom" ? "自定义 Prompt 模式" : (probeObj?.description || "");
+      const effort = $("selEffort").disabled ? "不适用" : $("selEffort").value;
+      const rounds = $("selRounds").value;
+      const conc = $("selConcurrency").value;
+      $("cfgSummaryPill").textContent = `推理:${effort} · ${rounds}轮 · 并发${conc === "99" ? "全" : conc}`;
+    }
+
+    function getModelForProvider(p) {
+      return state.modelOverrides[p.id] || p.default_model || "";
+    }
+
+    // ===================== Data Loading =====================
+    async function loadProviders() {
+      try {
+        const res = await fetch(`${API_BASE}/api/providers?app=${encodeURIComponent(app)}`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        $("selApp").innerHTML = Object.entries(data.apps).map(([key,label]) =>
+          `<option value="${esc(key)}" ${key === app ? "selected" : ""}>${esc(label)}</option>`).join("");
+        document.title = data.apps[app] + " · 厂商测速与指纹比对";
+        state.providers = data.providers || [];
+        $("selEffort").disabled = !state.providers.some(p => p.wire_api === "responses");
+        state.probes = data.probes || [];
+        state.allModels = data.all_models || [];
+        state.systemProxy = data.system_proxy || "";
+
+        const validCredIds = new Set(state.providers.filter(p => p.has_credential).map(p => p.id));
+        for (const id of [...state.selectedIds]) {
+          if (!validCredIds.has(id)) state.selectedIds.delete(id);
+        }
+        if (state.selectedIds.size === 0) {
+          validCredIds.forEach(id => state.selectedIds.add(id));
+        }
+
+        $("dbBadge").className = "pill green";
+        $("dbBadge").innerHTML = `<span class="dot"></span>cc-switch · ${state.providers.length} 厂商`;
+        updateProxyBadge();
+
+        // Populate probes
+        const selProbe = $("selProbe");
+        selProbe.innerHTML = state.probes.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")
+          + `<option value="custom">自定义 Prompt...</option>`;
+
+        // Populate batch model switcher
+        const selBatch = $("selBatchModel");
+        selBatch.innerHTML = `<option value="__keep__">模型: 按各行配置</option>`
+          + `<option value="__reset__">↺ 恢复各自默认模型</option>`
+          + state.allModels.map(m => `<option value="${esc(m)}">⚡ 全部统一为: ${esc(m)}</option>`).join("");
+
+        applyPreset(state.activePreset);
+        renderHistorySelector();
+        renderAll();
+      } catch (err) {
+        $("dbBadge").className = "pill red";
+        $("dbBadge").textContent = "未连接本地服务";
+        $("providerTableBody").innerHTML = `<tr><td colspan="9" class="empty-state" style="color:var(--red);">读取 cc-switch 配置失败: ${esc(err.message)}<br><span style="color:var(--text-dim);font-size:12px;">请双击 <b>start.bat</b> 启动本地后端后刷新此页</span></td></tr>`;
+      }
+    }
+
+    // ===================== Test Runner =====================
+    function aggregateRounds(rounds) {
+      const oks = rounds.filter(r => r.ok);
+      if (!oks.length) return rounds[rounds.length - 1];
+      const latest = structuredClone(oks[oks.length - 1]);
+      if (oks.length === 1) { latest.rounds_count = 1; return latest; }
+      const avg = (fn) => Math.round(oks.reduce((s, r) => s + fn(r), 0) / oks.length * 10) / 10;
+      latest.metrics.ttfb_ms = avg(r => r.metrics.ttfb_ms);
+      latest.metrics.ttft_ms = avg(r => r.metrics.ttft_ms);
+      latest.metrics.first_text_ms = avg(r => r.metrics.first_text_ms);
+      latest.metrics.total_ms = avg(r => r.metrics.total_ms);
+      latest.metrics.gen_ms = avg(r => r.metrics.gen_ms);
+      latest.metrics.output_tps = Math.round(oks.reduce((s, r) => s + r.metrics.output_tps, 0) / oks.length * 100) / 100;
+      latest.metrics.visible_tps = Math.round(oks.reduce((s, r) => s + (r.metrics.visible_tps || r.metrics.output_tps), 0) / oks.length * 100) / 100;
+      latest.metrics.e2e_tps = Math.round(oks.reduce((s, r) => s + r.metrics.e2e_tps, 0) / oks.length * 100) / 100;
+      latest.rounds_count = oks.length;
+      return latest;
+    }
+
+    function updateLiveDom() {
+      const now = performance.now();
+      if (state.running) {
+        $("progressElapsed").textContent = `${((now - state.batchStartAt) / 1000).toFixed(1)} s`;
+      }
+      for (const [pid, ls] of Object.entries(state.liveState)) {
+        if (ls?.status !== "running") continue;
+        const sec = `${((now - ls.startedAt) / 1000).toFixed(1)}s`;
+        const secEl = document.querySelector(`[data-live-sec="${CSS.escape(pid)}"]`);
+        if (secEl) secEl.textContent = sec;
+        const stEl = document.querySelector(`[data-live-stage="${CSS.escape(pid)}"]`);
+        if (stEl) {
+          const roundSuffix = ls.totalRounds > 1 ? ` (${ls.round}/${ls.totalRounds})` : "";
+          stEl.textContent = ls.ttft_ms ? `${ls.stage} ${sec}` : `${ls.stage}${roundSuffix}`;
+        }
+        if (ls.live_tps) {
+          const tpsEl = document.querySelector(`[data-live-tps="${CSS.escape(pid)}"]`);
+          if (tpsEl) tpsEl.textContent = fmtTps(ls.live_tps);
+        }
+        const svgLiveEl = document.querySelector(`[data-svg-live="${CSS.escape(pid)}"]`);
+        if (svgLiveEl) {
+          svgLiveEl.textContent = `${ls.stage || "绘图中"} ${sec}` + (ls.chars ? ` · ${ls.chars} 字符` : "") + (ls.live_tps ? ` · ${fmtTps(ls.live_tps)}` : "");
+        }
+      }
+    }
+
+    function startLiveTicker() {
+      if (state.tickTimer) return;
+      state.tickTimer = setInterval(() => {
+        if (!state.running && !Object.values(state.liveState).some(x => x.status === "running")) {
+          clearInterval(state.tickTimer);
+          state.tickTimer = null;
+          return;
+        }
+        updateLiveDom();
+      }, 100);
+    }
+
+    async function testSingleRound(provider, roundIdx, totalRounds) {
+      const controller = new AbortController();
+      state.abortControllers.push(controller);
+      const pid = provider.id;
+      state.providerControllers[pid] = controller;
+
+      state.liveState[pid] = {
+        status: "running",
+        stage: "连接中",
+        startedAt: performance.now(),
+        round: roundIdx,
+        totalRounds,
+        ttfb_ms: null,
+        ttft_ms: null,
+        live_tps: null,
+        chars: 0,
+        preview: "",
+      };
+      startLiveTicker();
+      renderTable();
+      renderStreams();
+      if ($("selProbe").value === "pelican_svg") renderSvgGallery();
+
+      const body = {
+        app, provider_id: pid,
+        probe_id: $("selProbe").value,
+        prompt: $("inpCustomPrompt").value,
+        model: getModelForProvider(provider),
+        reasoning_effort: $("selEffort").value,
+        proxy_mode: $("selProxy").value,
+        proxy_url: $("inpCustomProxy").value.trim(),
+        timeout_s: Number($("selTimeout").value || 90),
+      };
+
+      try {
+        const res = await fetch(`${API_BASE}/api/test/stream`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buf = "", finalRes = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() || "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            let ev;
+            try { ev = JSON.parse(line); } catch { continue; }
+            const ls = state.liveState[pid];
+            if (ev.type === "headers") {
+              ls.ttfb_ms = ev.ttfb_ms;
+              ls.stage = "等待首字";
+              updateLiveDom();
+            } else if (ev.type === "first_token") {
+              ls.ttft_ms = ev.ttft_ms;
+              ls.stage = ev.kind === "reasoning" ? "思考中" : "输出中";
+              renderTable();
+            } else if (ev.type === "progress") {
+              const hadTps = Boolean(ls.live_tps);
+              ls.live_tps = ev.live_tps;
+              ls.chars = ev.chars || ls.chars || 0;
+              ls.preview = ev.preview || "";
+              ls.stage = "输出中";
+              if (!hadTps) renderTable();
+              else updateLiveDom();
+              renderStreams();
+            } else if (ev.type === "done") {
+              finalRes = ev;
+            } else if (ev.type === "error") {
+              finalRes = {
+                ok: false,
+                probe_id: body.probe_id,
+                provider_id: pid,
+                provider_name: provider.name,
+                requested_model: body.model,
+                error_tag: ev.error_tag || "请求失败",
+                error: ev.error || "未知错误",
+                http_status: ev.http_status,
+                endpoint: ev.endpoint,
+                ttfb_ms: ev.ttfb_ms,
+                total_ms: ev.total_ms,
+                headers: ev.headers || {},
+              };
+            }
+          }
+        }
+        return finalRes || { ok: false, probe_id: body.probe_id, provider_id: pid, provider_name: provider.name, requested_model: body.model, error_tag: "流中断", error: "未收到完成事件" };
+      } catch (err) {
+        if (err.name === "AbortError") return { ok: false, provider_id: pid, aborted: true };
+        return { ok: false, probe_id: body.probe_id, provider_id: pid, provider_name: provider.name, requested_model: body.model, error_tag: "网络异常", error: err.message };
+      } finally {
+        state.abortControllers = state.abortControllers.filter(c => c !== controller);
+        if (state.providerControllers[pid] === controller) delete state.providerControllers[pid];
+      }
+    }
+
+    function stopProvider(providerId) {
+      const ctrl = state.providerControllers[providerId];
+      if (ctrl) { try { ctrl.abort(); } catch {} delete state.providerControllers[providerId]; }
+      if (["running", "queued"].includes(state.liveState[providerId]?.status)) {
+        state.liveState[providerId] = { status: "idle" };
+      }
+      renderAll();
+    }
+
+    async function testProvider(providerId, rounds = 1, isPartOfBatch = false) {
+      const provider = state.providers.find(p => p.id === providerId);
+      if (!provider) return;
+      if (state.liveState[providerId]?.status === "running") {
+        if (!isPartOfBatch) showToast(`${provider.name} 正在测试中，请稍候或点击「■ 停」中断。`, "info");
+        return;
+      }
+      if (state.viewingHistoryId !== "current") {
+        state.viewingHistoryId = "current";
+        restoreStateFromStorage(true);
+        if ($("selHistory")) $("selHistory").value = "current";
+        updateHistoryBanner();
+      }
+      const collected = [];
+      for (let r = 1; r <= rounds; r++) {
+        if (isPartOfBatch && !state.running) break;
+        const res = await testSingleRound(provider, r, rounds);
+        if (res.aborted) {
+          state.liveState[providerId] = { status: "idle" };
+          renderAll();
+          return;
+        }
+        collected.push(res);
+        state.roundHistory[providerId] = collected;
+        state.results[providerId] = aggregateRounds(collected);
+        const mt = evaluateModelTraceForProvider(providerId);
+        if (mt) state.mtResults[providerId] = mt;
+        else delete state.mtResults[providerId];
+        if (!res.ok) break;
+      }
+      state.liveState[providerId] = { status: state.results[providerId]?.ok ? "done" : "error" };
+      if (!isPartOfBatch) saveStateToStorage(false);
+      if (state.drawerProviderId === providerId) openDrawer(providerId);
+      renderAll();
+    }
+
+    async function runBatch(providerIds) {
+      if (state.running) return;
+      if (!providerIds.length) { showToast("请先勾选至少一个厂商。", "warn"); return; }
+      if (state.viewingHistoryId !== "current") {
+        state.viewingHistoryId = "current";
+        restoreStateFromStorage(true);
+        if ($("selHistory")) $("selHistory").value = "current";
+        updateHistoryBanner();
+      }
+      state.running = true;
+      state.batchStartAt = performance.now();
+      state.batchTotal = providerIds.length;
+      state.batchDone = 0;
+
+      $("btnRunAll").disabled = true;
+      $("btnStop").style.display = "inline-flex";
+      $("progressBanner").classList.add("show");
+      if ($("btnProgressToGallery")) {
+        $("btnProgressToGallery").style.display = $("selProbe").value === "pelican_svg" ? "inline-flex" : "none";
+      }
+      updateProgressBanner();
+
+      const concurrency = Math.max(1, Number($("selConcurrency").value || 5));
+      const rounds = Math.max(1, Number($("selRounds").value || 1));
+      const queue = [...providerIds];
+      queue.forEach(id => { state.liveState[id] = { status: "queued", stage: "排队中" }; });
+      startLiveTicker();
+      renderAll();
+
+      const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+        while (queue.length > 0 && state.running) {
+          const id = queue.shift();
+          await testProvider(id, rounds, true);
+          state.batchDone++;
+          updateProgressBanner();
+        }
+      });
+
+      await Promise.all(workers);
+      state.running = false;
+      $("btnRunAll").disabled = false;
+      $("btnStop").style.display = "none";
+      $("progressBanner").classList.remove("show");
+      saveStateToStorage(true);
+      renderAll();
+    }
+
+    function updateProgressBanner() {
+      const pct = state.batchTotal ? Math.round((state.batchDone / state.batchTotal) * 100) : 0;
+      $("progressFill").style.width = `${pct}%`;
+      $("progressLabel").innerHTML = `测速进行中：已完成 <b>${state.batchDone} / ${state.batchTotal}</b>（${pct}%）`;
+    }
+
+    function stopAll() {
+      state.running = false;
+      state.abortControllers.forEach(c => { try { c.abort(); } catch {} });
+      state.abortControllers = [];
+      state.providerControllers = {};
+      for (const id of Object.keys(state.liveState)) {
+        if (["queued", "running"].includes(state.liveState[id]?.status)) state.liveState[id] = { status: "idle" };
+      }
+      $("btnRunAll").disabled = false;
+      $("btnStop").style.display = "none";
+      $("progressBanner").classList.remove("show");
+      saveStateToStorage(false);
+      renderAll();
+    }
+
+    // ===================== Rendering =====================
+    function renderAll() {
+      updateHistoryBanner();
+      renderKpis();
+      renderTable();
+      renderCharts();
+      renderSvgGallery();
+      renderFingerprintTab();
+      renderStreams();
+    }
+
+    function renderKpis() {
+      $("runCountText").textContent = String(state.selectedIds.size);
+      const tested = Object.values(state.results);
+      const oks = tested.filter(r => r.ok);
+      const fails = tested.filter(r => !r.ok);
+
+      $("failedCountText").textContent = String(fails.length);
+      $("btnRetryFailed").style.display = fails.length && !state.running ? "inline-flex" : "none";
+
+      $("kpiTestedCount").textContent = `${tested.length}/${state.providers.length}`;
+      if (tested.length) {
+        const rate = Math.round((oks.length / tested.length) * 100);
+        $("kpiAvail").textContent = `${oks.length}/${tested.length}`;
+        $("kpiAvail").style.color = rate >= 80 ? "var(--green)" : (rate >= 50 ? "var(--amber)" : "var(--red)");
+        $("kpiAvailSub").textContent = `可用 ${oks.length} · 失败 ${fails.length} (${rate}%)`;
+      } else {
+        $("kpiAvail").textContent = "-";
+        $("kpiAvail").style.color = "";
+        $("kpiAvailSub").textContent = "点击上方场景卡片一键开测";
+      }
+
+      if (oks.length) {
+        const bestTtft = [...oks].sort((a, b) => a.metrics.ttft_ms - b.metrics.ttft_ms)[0];
+        const bestTps = [...oks].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps)[0];
+        const bestTot = [...oks].sort((a, b) => a.metrics.total_ms - b.metrics.total_ms)[0];
+        $("kpiBestTtft").textContent = fmtMs(bestTtft.metrics.ttft_ms);
+        $("kpiBestTtftName").textContent = bestTtft.provider_name;
+        $("kpiBestTps").textContent = fmtTps(bestTps.metrics.output_tps);
+        $("kpiBestTpsName").textContent = `${bestTps.provider_name} (${bestTps.metrics.output_tokens} tok)`;
+        $("kpiBestTotal").textContent = fmtMs(bestTot.metrics.total_ms);
+        $("kpiBestTotalName").textContent = bestTot.provider_name;
+
+        const hashes = new Set(oks.map(r => r.fingerprint?.protocol_hash).filter(Boolean));
+        const suspect = Object.values(state.mtResults).filter(x => x.verdict === "mismatch").length;
+        const drift = oks.filter(r => r.model_match === "mismatch").length;
+        $("kpiFpSummary").textContent = `${hashes.size} 协议簇`;
+        if (suspect || drift) {
+          $("kpiFpSub").innerHTML = `<span style="color:var(--red);">⚠ ${suspect ? suspect + "个疑似调包 " : ""}${drift ? drift + "个模型漂移" : ""}</span>`;
+        } else {
+          $("kpiFpSub").textContent = `✅ 未发现模型调包或改名`;
+        }
+      } else {
+        $("kpiBestTtft").textContent = "-"; $("kpiBestTtftName").textContent = "-";
+        $("kpiBestTps").textContent = "-"; $("kpiBestTpsName").textContent = "-";
+        $("kpiBestTotal").textContent = "-"; $("kpiBestTotalName").textContent = "-";
+        $("kpiFpSummary").textContent = "-"; $("kpiFpSub").textContent = "默认以官方账号作为 ★ 基准";
+      }
+    }
+
+    function renderTable() {
+      const tbody = $("providerTableBody");
+      if (!state.providers.length) { tbody.innerHTML = `<tr><td colspan="9" class="empty-state">此应用暂无供应商，请在 CC Switch 添加后刷新配置。</td></tr>`; return; }
+
+      const baseId = getBaselineId();
+      const baseRes = baseId ? state.results[baseId] : null;
+      const oks = Object.values(state.results).filter(r => r.ok);
+      const maxTotal = Math.max(1, ...oks.map(r => r.metrics.total_ms));
+      const maxTps = Math.max(1, ...oks.map(r => r.metrics.output_tps));
+
+      // Compute rank by total_ms (or current sort key)
+      const rankOrder = [...oks].sort((a, b) => {
+        if (state.sortKey === "output_tps") return b.metrics.output_tps - a.metrics.output_tps;
+        if (state.sortKey === "ttft_ms") return a.metrics.ttft_ms - b.metrics.ttft_ms;
+        return a.metrics.total_ms - b.metrics.total_ms;
+      });
+      const rankMap = Object.fromEntries(rankOrder.map((r, i) => [r.provider_id, i + 1]));
+
+      const credProviders = state.providers.filter(p => p.has_credential);
+      const chkAll = $("chkAll");
+      if (chkAll) {
+        const selCredCnt = credProviders.filter(p => state.selectedIds.has(p.id)).length;
+        chkAll.checked = credProviders.length > 0 && selCredCnt === credProviders.length;
+        chkAll.indeterminate = selCredCnt > 0 && selCredCnt < credProviders.length;
+      }
+
+      const q = (state.searchQuery || "").trim().toLowerCase();
+      let list = state.providers.filter(p => {
+        const r = state.results[p.id];
+        if (state.filter === "ok" && !(r && r.ok)) return false;
+        if (state.filter === "fail" && !(r && !r.ok)) return false;
+        if (q) {
+          const hay = [
+            p.name, p.id, p.base_url, getModelForProvider(p),
+            r?.returned_model || "", r?.error_tag || "",
+          ].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      // Update sortable header visual indicators
+      document.querySelectorAll("th.sortable").forEach(th => {
+        const key = th.dataset.sort;
+        const label = th.dataset.label || th.textContent.replace(/\s*[↕↑↓]\s*$/, "");
+        const isActive = state.sortKey === key;
+        th.classList.toggle("active-sort", isActive);
+        th.textContent = `${label} ${isActive ? (state.sortDir === "asc" ? "↑" : "↓") : "↕"}`;
+      });
+
+      if (state.sortKey) {
+        list.sort((a, b) => {
+          const ra = state.results[a.id], rb = state.results[b.id];
+          const val = (r) => {
+            if (!r || !r.ok) return state.sortDir === "asc" ? 1e15 : -1e15;
+            if (state.sortKey === "similarity") {
+              const sm = getSvgMeta(r);
+              if (sm) return sm.score;
+              if (!baseRes) return 0;
+              return r.provider_id === baseRes.provider_id ? 101 : (computeOverallSimilarity(baseRes, r)?.combined ?? 0);
+            }
+            return r.metrics?.[state.sortKey] ?? 0;
+          };
+          return state.sortDir === "asc" ? val(ra) - val(rb) : val(rb) - val(ra);
+        });
+      }
+
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="empty-state">当前筛选条件下暂无厂商</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(p => {
+        const r = state.results[p.id];
+        const ls = state.liveState[p.id] || {};
+        const isBase = p.id === baseId;
+        const checked = state.selectedIds.has(p.id) ? "checked" : "";
+        const isRunning = ls.status === "running";
+        const rowCls = [
+          "data-row",
+          isRunning ? "row-running" : (r && !r.ok ? "row-error" : ""),
+          state.drawerProviderId === p.id ? "row-active" : "",
+        ].join(" ");
+
+        // Rank badge
+        const rk = rankMap[p.id];
+        const rankHtml = rk === 1 ? "🥇" : rk === 2 ? "🥈" : rk === 3 ? "🥉" : (rk ? `#${rk}` : "-");
+
+        // Inline per-row model selector (strictly scoped to this provider's models)
+        const curModel = getModelForProvider(p);
+        const syncedModels = Array.isArray(p.synced_models) ? p.synced_models : [];
+        const localModels = [...new Set([p.default_model, ...(p.catalog_models || [])].filter(Boolean))];
+        const buildOpts = (arr) => arr.map(m => `<option value="${esc(m)}" ${m === curModel ? "selected" : ""}>${esc(m)}</option>`).join("");
+        let optGroupsHtml = "";
+        if (syncedModels.length) {
+          const extras = localModels.filter(m => !syncedModels.includes(m));
+          const manualOnly = curModel && !syncedModels.includes(curModel) && !extras.includes(curModel) ? [curModel] : [];
+          if (manualOnly.length) optGroupsHtml += `<optgroup label="当前选中">${buildOpts(manualOnly)}</optgroup>`;
+          optGroupsHtml += `<optgroup label="实时同步 (${syncedModels.length})">${buildOpts(syncedModels)}</optgroup>`;
+          if (extras.length) optGroupsHtml += `<optgroup label="CC Switch 配置">${buildOpts(extras)}</optgroup>`;
+        } else {
+          const own = [...new Set([curModel, ...localModels].filter(Boolean))];
+          const others = state.allModels.filter(m => !own.includes(m));
+          if (own.length) optGroupsHtml += `<optgroup label="CC Switch 配置">${buildOpts(own)}</optgroup>`;
+          if (others.length) optGroupsHtml += `<optgroup label="同应用其他配置（未同步验证）">${buildOpts(others)}</optgroup>`;
+        }
+        let modelCell = `
+          <select class="inline-model-sel" data-pid="${esc(p.id)}" onclick="event.stopPropagation()">
+            ${optGroupsHtml}
+            <option value="__manual__">手动输入模型…</option>
+          </select>`;
+        if (r && r.ok && r.returned_model && r.model_match === "mismatch") {
+          modelCell += `<div class="sub-val"><span class="pill red">实返: ${esc(r.returned_model)}</span></div>`;
+        } else if (r && r.ok && r.returned_model) {
+          modelCell += `<div class="sub-val mono" style="color:var(--green);">✓ ${esc(r.returned_model)}</div>`;
+        } else if (syncedModels.length) {
+          const errHint = p.models_sync_error ? ` title="上次刷新失败: ${esc(p.models_sync_error)}"` : "";
+          modelCell += `<div class="sub-val"${errHint} style="color:var(--text-dim);">已同步 ${syncedModels.length} 模型 · <a href="#" class="sync-one-model" data-pid="${esc(p.id)}" style="color:var(--accent);text-decoration:none;">↻</a></div>`;
+        } else if (p.has_credential) {
+          const errTip = p.models_sync_error
+            ? `<span style="color:var(--amber);" title="${esc(p.models_sync_error)}">同步失败</span> · `
+            : `仅本地配置 · `;
+          modelCell += `<div class="sub-val" style="color:var(--text-muted);">${errTip}<a href="#" class="sync-one-model" data-pid="${esc(p.id)}" style="color:var(--accent);text-decoration:none;">同步模型</a></div>`;
+        }
+
+        // TTFT cell
+        let ttftHtml = `<span style="color:var(--text-muted);">-</span>`;
+        if (isRunning) {
+          const sec = ((performance.now() - ls.startedAt) / 1000).toFixed(1);
+          const roundSuffix = ls.totalRounds > 1 ? ` (${ls.round}/${ls.totalRounds})` : "";
+          ttftHtml = ls.ttft_ms
+            ? `<div class="mono" style="font-weight:700;color:var(--amber);">${fmtMs(ls.ttft_ms)}</div><div class="sub-val" data-live-stage="${esc(p.id)}">${esc(ls.stage)} ${sec}s</div>`
+            : `<div class="mono" style="color:var(--accent);display:flex;align-items:center;gap:6px;"><span class="spinner"></span><span data-live-sec="${esc(p.id)}">${sec}s</span></div><div class="sub-val" data-live-stage="${esc(p.id)}">${esc(ls.stage)}${roundSuffix}</div>`;
+        } else if (ls.status === "queued") {
+          ttftHtml = `<span class="sub-val">排队中</span>`;
+        } else if (r && r.ok) {
+          const m = r.metrics;
+          const color = m.ttft_ms < 1500 ? "var(--green)" : (m.ttft_ms < 4000 ? "var(--amber)" : "var(--red)");
+          let delta = "";
+          if (baseRes && baseRes.ok && !isBase) {
+            const diff = m.ttft_ms - baseRes.metrics.ttft_ms;
+            delta = diff < -50 ? `<span style="color:var(--green);">快 ${fmtMs(-diff)}</span>` : (diff > 50 ? `<span style="color:var(--text-muted);">慢 ${fmtMs(diff)}</span>` : "持平");
+          } else {
+            delta = `TTFB ${fmtMs(m.ttfb_ms)}`;
+          }
+          ttftHtml = `<div class="mono" style="font-weight:700;color:${color};">${fmtMs(m.ttft_ms)}</div><div class="sub-val mono">${delta}</div>`;
+        }
+
+        // Total cell
+        let totalHtml = `<span style="color:var(--text-muted);">-</span>`;
+        if (r && r.ok) {
+          const m = r.metrics;
+          const w1 = Math.max(4, Math.round((m.ttft_ms / maxTotal) * 100));
+          const w2 = Math.max(4, Math.round((m.gen_ms / maxTotal) * 100));
+          totalHtml = `
+            <div class="mono" style="font-weight:700;">${fmtMs(m.total_ms)}${r.rounds_count > 1 ? ` <span class="pill">${r.rounds_count}轮</span>` : ""}</div>
+            <div class="wf-track" title="首字 ${fmtMs(m.ttft_ms)} + 生成 ${fmtMs(m.gen_ms)}">
+              <div class="wf-ttft" style="width:${w1}%"></div>
+              <div class="wf-gen" style="width:${w2}%"></div>
+            </div>`;
+        } else if (r && !r.ok && r.total_ms) {
+          totalHtml = `<div class="mono" style="color:var(--red);">${fmtMs(r.total_ms)}</div>`;
+        }
+
+        // TPS cell
+        let tpsHtml = `<span style="color:var(--text-muted);">-</span>`;
+        if (isRunning && ls.live_tps) {
+          tpsHtml = `<div class="mono" style="color:var(--accent);font-weight:700;" data-live-tps="${esc(p.id)}">${fmtTps(ls.live_tps)}</div><div class="sub-val">实时</div>`;
+        } else if (r && r.ok) {
+          const m = r.metrics;
+          const w = Math.max(6, Math.round((m.output_tps / maxTps) * 100));
+          const methodTip = m.fake_stream
+            ? "⚠ 疑似假流式(整包缓冲)，已回退为端到端 TPS"
+            : (m.hidden_reasoning ? "扣除隐藏思考时间后的纯可见输出 TPS" : "基于首字至末字流式解码跨度精确计算");
+          tpsHtml = `
+            <div class="mono" style="font-weight:700;" title="${methodTip} · 可见 ${fmtTps(m.visible_tps)} · 含思考总 ${fmtTps(m.total_gen_tps)} · 端到端 ${fmtTps(m.e2e_tps)}">${fmtTps(m.output_tps)}${m.fake_stream ? ` <span class="pill amber" style="font-size:10px;padding:0 5px;">假流式</span>` : ""}</div>
+            <div class="tps-track"><div class="tps-fill" style="width:${w}%"></div></div>
+            <div class="sub-val mono">${m.visible_tokens || m.output_tokens} tok${m.reasoning_tokens ? ` + 思${m.reasoning_tokens}` : ""} (${m.token_source === "usage" ? "精确" : "估算"})</div>`;
+        }
+
+        // Fingerprint verdict cell (clean, 2 lines max!)
+        let fpHtml = `<span style="color:var(--text-muted);">-</span>`;
+        if (r && r.ok) {
+          const fp = r.fingerprint;
+          const c = hashColor(fp.protocol_hash);
+          const mt = state.mtResults[p.id];
+          const svgMeta = getSvgMeta(r);
+          const sim = baseRes && baseRes.ok ? (isBase ? { isBase: true } : computeOverallSimilarity(baseRes, r)) : null;
+
+          let primaryBadge = "";
+          if (svgMeta) {
+            primaryBadge = `<span class="pill ${svgMeta.tier_class} svg-jump-pill" data-svg-pid="${esc(p.id)}" onclick="event.stopPropagation()" title="点击放大查看鹈鹕 SVG 作品（${svgMeta.primitives}图元 / ${svgMeta.paths}路径 / ${svgMeta.curves}曲线）">🐦 ${svgMeta.score}分 · ${esc(svgMeta.tier)}</span>`;
+          } else if (mt) {
+            primaryBadge = `<span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>`;
+            if (mt.custom_match) {
+              primaryBadge += ` <span class="pill ${mt.custom_match.js_pct >= 74 ? "green" : "amber"}" title="与你录入的本地官方基准库 ${esc(mt.custom_match.model_id)} 的 355 维数字分布 JS 相似度">本地官方库 JS ${mt.custom_match.js_pct}%</span>`;
+            }
+          } else if (sim?.isBase) {
+            primaryBadge = `<span class="pill accent">★ 官方/参考基准</span>`;
+          } else if (sim) {
+            primaryBadge = `<span class="pill ${sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red"}" title="协议 ${sim.proto}% · ${sim.metricLabel} ${sim.text}%">与基准相似 ${sim.combined}%</span>`;
+          }
+          if (!svgMeta && !mt && fp.checks_total > 0) {
+            const allPass = fp.checks_passed === fp.checks_total;
+            const chkCls = allPass ? "green" : (fp.checks_passed === 0 ? "red" : "amber");
+            primaryBadge += ` <span class="pill ${chkCls}" title="探针精确校验通过项">${allPass ? "✓" : "⚠"} 校验 ${fp.checks_passed}/${fp.checks_total}</span>`;
+          }
+
+          const pop = fp.edge_pop ? `CF·${fp.edge_pop}` : (fp.server_family !== "unknown" ? fp.server_family : "");
+          fpHtml = `
+            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">${primaryBadge}</div>
+            <div class="sub-val mono" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:4px;">
+              <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};">#${esc(fp.protocol_hash)}</span>
+              ${svgMeta ? `<span>${svgMeta.primitives}图元/${svgMeta.paths}路径</span>` : ""}
+              ${pop ? `<span>${esc(pop)}</span>` : ""}
+              ${fp.id_style ? `<span>${esc(fp.id_style)}</span>` : ""}
+            </div>`;
+        } else if (r && !r.ok) {
+          fpHtml = `
+            <span class="pill red" title="${esc(r.error)}">${esc(r.error_tag || "请求失败")}</span>
+            <div class="sub-val" style="max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(r.error)}">${esc(r.error)}</div>`;
+        }
+
+        return `
+          <tr class="${rowCls}" data-pid="${esc(p.id)}">
+            <td onclick="event.stopPropagation()"><input type="checkbox" class="row-chk" data-id="${esc(p.id)}" ${checked} ${!p.has_credential ? "disabled" : ""} /></td>
+            <td class="rank-cell mono">${rankHtml}</td>
+            <td>
+              <div class="prov-name">
+                <button class="star-btn ${isBase ? "is-base" : ""}" data-star="${esc(p.id)}" title="${isBase ? "当前基准厂商" : "设为比对基准"}" onclick="event.stopPropagation()">${isBase ? "★" : "☆"}</button>
+                <span>${esc(p.name)}</span>
+                ${p.is_current ? `<span class="pill green">启用</span>` : ""}
+              </div>
+              <div class="prov-sub">${esc(p.unavailable || p.wire_api || "")} · ${esc(p.base_url.replace(/^https?:\/\//, ""))}</div>
+            </td>
+            <td>${modelCell}</td>
+            <td>${ttftHtml}</td>
+            <td>${totalHtml}</td>
+            <td>${tpsHtml}</td>
+            <td>${fpHtml}</td>
+            <td onclick="event.stopPropagation()" style="white-space:nowrap;">
+              ${isRunning
+                ? `<button class="btn sm danger btn-stop-one" data-id="${esc(p.id)}" title="中止此厂商测试">■ 停</button>`
+                : `<button class="btn sm btn-single" data-id="${esc(p.id)}" ${!p.has_credential ? "disabled" : ""}>▶ 测</button>`}
+              ${r ? `<button class="btn sm btn-drawer" data-id="${esc(p.id)}">详情</button>` : ""}
+            </td>
+          </tr>`;
+      }).join("");
+
+      // Bind row interactions
+      tbody.querySelectorAll("tr.data-row").forEach(tr => {
+        tr.addEventListener("click", () => {
+          const pid = tr.dataset.pid;
+          if (state.results[pid]) openDrawer(pid);
+        });
+      });
+      tbody.querySelectorAll(".row-chk").forEach(el => {
+        el.addEventListener("change", () => {
+          if (el.checked) state.selectedIds.add(el.dataset.id);
+          else state.selectedIds.delete(el.dataset.id);
+          renderKpis();
+          const credProviders = state.providers.filter(p => p.has_credential);
+          const selCredCnt = credProviders.filter(p => state.selectedIds.has(p.id)).length;
+          const chkAll = $("chkAll");
+          if (chkAll) {
+            chkAll.checked = credProviders.length > 0 && selCredCnt === credProviders.length;
+            chkAll.indeterminate = selCredCnt > 0 && selCredCnt < credProviders.length;
+          }
+        });
+      });
+      tbody.querySelectorAll(".svg-jump-pill").forEach(el => {
+        el.addEventListener("click", () => openSvgModal(el.dataset.svgPid));
+      });
+      tbody.querySelectorAll(".star-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.baselineId = btn.dataset.star;
+          saveStateToStorage(false);
+          renderAll();
+        });
+      });
+      tbody.querySelectorAll(".inline-model-sel").forEach(sel => {
+        sel.addEventListener("change", () => {
+          const pid = sel.dataset.pid;
+          const p = state.providers.find(x => x.id === pid);
+          if (sel.value === "__manual__") {
+            const name = prompt("输入该供应商支持的模型 ID", getModelForProvider(p))?.trim();
+            if (name) state.modelOverrides[pid] = name;
+            saveStateToStorage(false);
+            renderTable();
+            return;
+          }
+          if (p && sel.value === p.default_model) delete state.modelOverrides[pid];
+          else state.modelOverrides[pid] = sel.value;
+          saveStateToStorage(false);
+        });
+      });
+
+      tbody.querySelectorAll(".sync-one-model").forEach(link => {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          syncProviderModels(link.dataset.pid);
+        });
+      });
+      tbody.querySelectorAll(".btn-single").forEach(btn => {
+        btn.addEventListener("click", () => testProvider(btn.dataset.id, Math.max(1, Number($("selRounds").value || 1)), false));
+      });
+      tbody.querySelectorAll(".btn-stop-one").forEach(btn => {
+        btn.addEventListener("click", () => stopProvider(btn.dataset.id));
+      });
+      tbody.querySelectorAll(".btn-drawer").forEach(btn => {
+        btn.addEventListener("click", () => openDrawer(btn.dataset.id));
+      });
+    }
+
+    // ===================== Pelican SVG Gallery & Lightbox =====================
+    function getSvgEntries() {
+      const items = [];
+      const isPelicanRunning = $("selProbe")?.value === "pelican_svg";
+      for (const p of state.providers) {
+        const r = state.results[p.id];
+        const ls = state.liveState[p.id] || {};
+        const svgMeta = r?.ok ? getSvgMeta(r) : null;
+        if (svgMeta) {
+          items.push({ provider: p, result: r, live: ls, svgMeta, extracted: extractSanitizedSvg(r.output_text || "") });
+        } else if (r && !r.ok && r.probe_id === "pelican_svg") {
+          items.push({ provider: p, result: r, live: ls, svgMeta: null, extracted: null });
+        } else if (isPelicanRunning && ["running", "queued"].includes(ls.status)) {
+          items.push({ provider: p, result: null, live: ls, svgMeta: null, extracted: null });
+        }
+      }
+      return items;
+    }
+
+    function ensureBlindOrder(ids) {
+      const idSet = new Set(ids);
+      const kept = state.svgBlindOrder.filter(id => idSet.has(id));
+      const added = ids.filter(id => !kept.includes(id));
+      for (let i = added.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [added[i], added[j]] = [added[j], added[i]];
+      }
+      state.svgBlindOrder = [...kept, ...added];
+      return state.svgBlindOrder;
+    }
+
+    function getOrderedSvgEntries() {
+      const entries = getSvgEntries();
+      let ordered = [...entries];
+      if (state.svgBlind) {
+        const order = ensureBlindOrder(ordered.map(e => e.provider.id));
+        const pos = Object.fromEntries(order.map((id, i) => [id, i]));
+        ordered.sort((a, b) => (pos[a.provider.id] ?? 999) - (pos[b.provider.id] ?? 999));
+      } else if (state.svgSort === "score") {
+        ordered.sort((a, b) => (b.svgMeta?.score ?? -1) - (a.svgMeta?.score ?? -1));
+      } else if (state.svgSort === "total_ms") {
+        ordered.sort((a, b) => (a.result?.metrics?.total_ms ?? 1e15) - (b.result?.metrics?.total_ms ?? 1e15));
+      } else if (state.svgSort === "ttft_ms") {
+        ordered.sort((a, b) => (a.result?.metrics?.ttft_ms ?? 1e15) - (b.result?.metrics?.ttft_ms ?? 1e15));
+      }
+      return ordered;
+    }
+
+    function getBlindLabelForPid(pid, orderedEntries) {
+      const idx = orderedEntries.findIndex(e => e.provider.id === pid);
+      const n = idx >= 0 ? idx : 0;
+      return `作品 #${String.fromCharCode(65 + (n % 26))}${n >= 26 ? Math.floor(n / 26) : ""}`;
+    }
+
+    function setSvgBg(bg) {
+      state.svgBg = bg;
+      document.querySelectorAll("#svgBgChips .fchip, #svgModalBgChips .fchip").forEach(x => {
+        x.classList.toggle("active", x.dataset.svgBg === bg);
+      });
+      renderSvgGallery();
+      if (state.svgModalPid) renderSvgModal();
+    }
+
+    function renderSvgGallery() {
+      const grid = $("svgGalleryGrid");
+      const badge = $("svgTabBadge");
+      const countPill = $("svgGalleryCountPill");
+      if (!grid) return;
+
+      const ordered = getOrderedSvgEntries();
+      const validSvgCount = ordered.filter(e => e.extracted).length;
+      if (badge) {
+        badge.style.display = validSvgCount > 0 ? "inline-flex" : "none";
+        badge.textContent = String(validSvgCount);
+      }
+      if (countPill) {
+        countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "");
+      }
+      if ($("blindModeBanner")) $("blindModeBanner").style.display = state.svgBlind ? "flex" : "none";
+      if ($("btnToggleBlind")) {
+        $("btnToggleBlind").classList.toggle("primary", state.svgBlind);
+        $("btnToggleBlind").textContent = state.svgBlind ? "👀 退出盲测" : "🙈 盲测模式";
+      }
+
+      if (!ordered.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
+          点击顶部「🐦 鹈鹕骑车 SVG 盲测」或右上角「▶ 运行鹈鹕盲测」，即可并行生成各厂商的「鹈鹕骑自行车」SVG 作品并在此横向对比。<br>
+          <span style="font-size:12px;color:var(--text-dim);">降智或被静默替换为小模型的接口通常会画出结构残缺、仅剩寥寥几笔或无法闭合的 SVG，一眼即可辨别。</span>
+        </div>`;
+        return;
+      }
+
+      const bgCls = state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light");
+      const baseId = getBaselineId();
+
+      grid.innerHTML = ordered.map((item, idx) => {
+        const p = item.provider, r = item.result, ls = item.live, meta = item.svgMeta, ext = item.extracted;
+        const isBase = p.id === baseId;
+        const blindTag = `作品 #${String.fromCharCode(65 + (idx % 26))}${idx >= 26 ? Math.floor(idx / 26) : ""}`;
+        const titleText = state.svgBlind ? blindTag : p.name;
+        const subText = state.svgBlind
+          ? "（盲测隐藏厂商与模型）"
+          : `${r?.returned_model || r?.requested_model || getModelForProvider(p)}`;
+
+        let rightPill = "";
+        let stageHtml = "";
+        let footHtml = "";
+
+        if (ls.status === "running") {
+          rightPill = `<span class="pill accent"><span class="spinner"></span> ${esc(ls.stage || "绘图中")}</span>`;
+          stageHtml = `<div class="svg-stage ${bgCls}" style="cursor:default;"><div style="text-align:center;color:var(--text-dim);font-size:12.5px;"><span class="spinner" style="width:22px;height:22px;border-width:3px;margin-bottom:8px;"></span><div>正在流式绘制鹈鹕 SVG...</div><div class="mono" style="font-size:11px;margin-top:4px;" data-svg-live="${esc(p.id)}">首字 ${fmtMs(ls.ttft_ms)} · ${fmtTps(ls.live_tps)}</div></div></div>`;
+          footHtml = `<div class="svg-meta-row"><span>请稍候，完成后自动渲染矢量预览</span></div>`;
+        } else if (ls.status === "queued") {
+          rightPill = `<span class="pill">排队中</span>`;
+          stageHtml = `<div class="svg-stage ${bgCls}" style="cursor:default;"><div style="color:var(--text-muted);font-size:12px;">等待并发队列...</div></div>`;
+          footHtml = `<div class="svg-meta-row"><span>排队中</span></div>`;
+        } else if (r && !r.ok) {
+          rightPill = `<span class="pill red">${esc(r.error_tag || "失败")}</span>`;
+          stageHtml = `<div class="svg-stage ${bgCls}"><div class="svg-stage-err">❌ 生成失败<div style="margin-top:4px;font-size:11px;color:var(--text-dim);word-break:break-word;">${esc((r.error || "").slice(0, 160))}</div></div></div>`;
+          footHtml = `<div class="svg-meta-row"><span>耗时 ${fmtMs(r.total_ms)}</span><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">▶ 重测</button></div>`;
+        } else if (ext && meta) {
+          rightPill = `<span class="pill ${meta.tier_class}">${meta.score}分 · ${esc(meta.tier)}</span>`;
+          stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" data-pid="${esc(p.id)}" title="点击放大并与基准并排对比"><img src="${ext.dataUri}" alt="${esc(titleText)} 鹈鹕骑车 SVG" /></div>`;
+          const m = r.metrics;
+          footHtml = `
+            <div class="svg-meta-row mono">
+              <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}</span>
+              <span>${(meta.byte_len / 1024).toFixed(1)} KB</span>
+            </div>
+            <div class="svg-meta-row">
+              <span class="mono">首字 ${fmtMs(m.ttft_ms)} · 总 ${fmtMs(m.total_ms)} · ${fmtTps(m.output_tps)}</span>
+              <span style="display:flex;gap:4px;">
+                <button class="btn sm btn-svg-zoom" data-pid="${esc(p.id)}">🔍 对比</button>
+                <button class="btn sm btn-svg-dl" data-pid="${esc(p.id)}" title="下载 .svg 文件">⬇</button>
+                ${state.svgBlind ? "" : `<button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}" title="重新生成">↻</button>`}
+              </span>
+            </div>`;
+        } else if (meta) {
+          rightPill = `<span class="pill red">${meta.score}分 · ${esc(meta.tier)}</span>`;
+          stageHtml = `<div class="svg-stage ${bgCls}"><div class="svg-stage-err">⚠ ${esc(meta.parse_error || "未能提取完整 <svg>...")}<div style="margin-top:6px;font-size:11px;color:var(--text-dim);">已输出 ${r?.output_text?.length || 0} 字符，可点「详情」查看原始输出</div></div></div>`;
+          footHtml = `<div class="svg-meta-row"><span>可能被截断或拒绝绘图</span><span style="display:flex;gap:4px;"><button class="btn sm btn-svg-detail" data-pid="${esc(p.id)}">详情</button><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">↻ 重测</button></span></div>`;
+        }
+
+        return `<div class="svg-card">
+          <div class="svg-card-head">
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span>${esc(titleText)}</span>
+                ${!state.svgBlind && isBase ? `<span class="pill accent">★ 基准</span>` : ""}
+              </div>
+              <div class="sub-val mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(subText)}</div>
+            </div>
+            ${rightPill}
+          </div>
+          ${stageHtml}
+          <div class="svg-card-foot">${footHtml}</div>
+        </div>`;
+      }).join("");
+
+      grid.querySelectorAll(".btn-svg-zoom").forEach(el => el.addEventListener("click", () => openSvgModal(el.dataset.pid)));
+      grid.querySelectorAll(".btn-svg-dl").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); downloadSvgForProvider(el.dataset.pid); }));
+      grid.querySelectorAll(".btn-svg-retest").forEach(el => el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyPreset("pelican");
+        testProvider(el.dataset.pid, 1, false);
+      }));
+      grid.querySelectorAll(".btn-svg-detail").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); openDrawer(el.dataset.pid); }));
+    }
+
+    function openSvgModal(pid) {
+      const r = state.results[pid];
+      if (!r || !r.ok) return;
+      state.svgModalPid = pid;
+      const ordered = getOrderedSvgEntries();
+      const svgProviders = ordered.filter(e => e.extracted && e.provider.id !== pid);
+      const baseId = getBaselineId();
+      const defaultCompare = (!state.svgBlind && baseId && baseId !== pid && svgProviders.some(e => e.provider.id === baseId))
+        ? baseId
+        : "";
+      state.svgComparePid = defaultCompare;
+
+      const sel = $("selSvgCompare");
+      sel.innerHTML = `<option value="">单图放大模式</option>` + svgProviders.map(e => {
+        const label = state.svgBlind ? getBlindLabelForPid(e.provider.id, ordered) : `${e.provider.name}${e.provider.id === baseId ? " (★ 基准)" : ""}`;
+        return `<option value="${esc(e.provider.id)}">并排对比: ${esc(label)}</option>`;
+      }).join("");
+      sel.value = state.svgComparePid;
+
+      renderSvgModal();
+      $("svgModalBackdrop").style.display = "flex";
+    }
+
+    function stepSvgModal(delta) {
+      if (!state.svgModalPid) return;
+      const valid = getOrderedSvgEntries().filter(e => e.extracted);
+      if (valid.length < 2) return;
+      const curIdx = valid.findIndex(e => e.provider.id === state.svgModalPid);
+      const nextIdx = (curIdx + delta + valid.length) % valid.length;
+      openSvgModal(valid[nextIdx].provider.id);
+    }
+
+    function renderSvgModal() {
+      const pid = state.svgModalPid;
+      const r = state.results[pid];
+      if (!r) return;
+      const ordered = getOrderedSvgEntries();
+      const validCnt = ordered.filter(e => e.extracted).length;
+      if ($("btnSvgPrev")) $("btnSvgPrev").disabled = validCnt < 2;
+      if ($("btnSvgNext")) $("btnSvgNext").disabled = validCnt < 2;
+      document.querySelectorAll("#svgModalBgChips .fchip").forEach(x => {
+        x.classList.toggle("active", x.dataset.svgBg === state.svgBg);
+      });
+
+      const ext = extractSanitizedSvg(r.output_text || "");
+      const meta = getSvgMeta(r);
+      const cmp = state.svgComparePid ? state.results[state.svgComparePid] : null;
+      const cmpExt = cmp ? extractSanitizedSvg(cmp.output_text || "") : null;
+      const cmpMeta = cmp ? getSvgMeta(cmp) : null;
+      const bgCls = state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light");
+
+      const curBlindLabel = getBlindLabelForPid(pid, ordered);
+      const cmpBlindLabel = state.svgComparePid ? getBlindLabelForPid(state.svgComparePid, ordered) : "";
+      $("svgModalTitle").textContent = state.svgBlind
+        ? `🐦 ${curBlindLabel}${cmp ? " vs " + cmpBlindLabel : ""} · 盲测预览`
+        : `🐦 ${r.provider_name} · ${r.returned_model || r.requested_model}`;
+
+      const renderPane = (res, x, mt, tag) => {
+        if (!res || !x || !mt) return "";
+        const m = res.metrics;
+        const name = state.svgBlind ? tag : `${res.provider_name} (${res.returned_model || res.requested_model})`;
+        return `<div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+            <strong style="font-size:13px;">${esc(name)}</strong>
+            <span class="pill ${mt.tier_class}">${mt.score}分 · ${esc(mt.tier)}</span>
+          </div>
+          <div class="svg-stage ${bgCls}" style="border:1px solid var(--border);border-radius:10px;cursor:default;aspect-ratio:4/3;">
+            <img src="${x.dataUri}" alt="${esc(name)}" />
+          </div>
+          <div class="mono" style="font-size:11.5px;color:var(--text-dim);margin-top:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+            <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}</span>
+            <span>首字 ${fmtMs(m.ttft_ms)} · 总 ${fmtMs(m.total_ms)} · ${fmtTps(m.output_tps)}</span>
+          </div>
+        </div>`;
+      };
+
+      const twoCol = Boolean(cmp && cmpExt && cmpMeta);
+      $("svgModalBody").innerHTML = `
+        <div class="svg-lightbox-grid ${twoCol ? "two-col" : ""}">
+          ${renderPane(r, ext, meta, curBlindLabel)}
+          ${twoCol ? renderPane(cmp, cmpExt, cmpMeta, cmpBlindLabel) : ""}
+        </div>
+        ${ext ? `<details style="margin-top:14px;">
+          <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-dim);">查看当前作品原始 SVG 源码 (${(ext.rawSvg.length / 1024).toFixed(1)} KB)</summary>
+          <div class="code-pane" style="margin-top:8px;max-height:240px;">${esc(ext.rawSvg)}</div>
+        </details>` : ""}`;
+    }
+
+    function closeSvgModal() {
+      state.svgModalPid = null;
+      $("svgModalBackdrop").style.display = "none";
+    }
+
+    function renderCharts() {
+      const oks = Object.values(state.results).filter(r => r.ok);
+      if (!oks.length) {
+        $("latencyChart").innerHTML = `<div class="empty-state">完成测速后自动生成延迟对比图</div>`;
+        $("tpsChart").innerHTML = `<div class="empty-state">完成测速后自动生成 TPS 排行榜</div>`;
+        return;
+      }
+      const byTot = [...oks].sort((a, b) => a.metrics.total_ms - b.metrics.total_ms);
+      const maxTot = Math.max(1, ...byTot.map(r => r.metrics.total_ms));
+      $("latencyChart").innerHTML = byTot.map(r => {
+        const m = r.metrics;
+        const w1 = Math.max(2, (m.ttft_ms / maxTot) * 100);
+        const w2 = Math.max(2, (m.gen_ms / maxTot) * 100);
+        return `<div class="bar-row">
+          <div class="bar-label" title="${esc(r.provider_name)}">${esc(r.provider_name)}</div>
+          <div class="bar-rail" title="首字 ${fmtMs(m.ttft_ms)} + 生成 ${fmtMs(m.gen_ms)}">
+            <div class="bar-seg-ttft" style="width:${w1.toFixed(1)}%">${w1 > 15 ? fmtMs(m.ttft_ms) : ""}</div>
+            <div class="bar-seg-gen" style="width:${w2.toFixed(1)}%">${w2 > 15 ? fmtMs(m.gen_ms) : ""}</div>
+          </div>
+          <div class="bar-val">${fmtMs(m.total_ms)}</div>
+        </div>`;
+      }).join("");
+
+      const byTps = [...oks].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps);
+      const maxTps = Math.max(1, ...byTps.map(r => r.metrics.output_tps));
+      $("tpsChart").innerHTML = byTps.map(r => {
+        const m = r.metrics;
+        const w = Math.max(3, (m.output_tps / maxTps) * 100);
+        return `<div class="bar-row">
+          <div class="bar-label" title="${esc(r.provider_name)}">${esc(r.provider_name)}</div>
+          <div class="bar-rail"><div class="bar-seg-tps" style="width:${w.toFixed(1)}%"></div></div>
+          <div class="bar-val" style="color:var(--green);">${fmtTps(m.output_tps)}</div>
+        </div>`;
+      }).join("");
+    }
+
+    function renderFingerprintTab() {
+      // ModelTrace cards
+      const mtBox = $("mtAttributionContainer");
+      const mtEntries = Object.entries(state.mtResults);
+      if (!mtEntries.length) {
+        mtBox.innerHTML = `<div class="empty-state">点击顶部「🧬 ModelTrace 深度验真」运行后，此处展示每个厂商的官方库开集归因与防调包判定</div>`;
+      } else {
+        mtBox.innerHTML = `<div class="cluster-grid">` + mtEntries.map(([pid, mt]) => {
+          const prov = state.providers.find(x => x.id === pid);
+          const top4 = (mt.results || []).slice(0, 4);
+          const gptPct = Math.round(((mt.family_probabilities || []).find(f => f.family === "gpt")?.probability || 0) * 100);
+          const claudePct = Math.round(((mt.family_probabilities || []).find(f => f.family === "claude")?.probability || 0) * 100);
+          const uPct = Math.round((mt.unknown_probability || 0) * 100);
+          return `<div class="cluster-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong>${esc(prov?.name || pid)}</strong>
+              <span class="pill">${mt.used_outputs}轮 · ${mt.total_valid_numbers}数</span>
+            </div>
+            <div style="margin-bottom:7px;"><span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span></div>
+            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:7px;">
+              声称: <b style="color:var(--text);">${esc(mt.claimed_model)}</b> · GPT <b>${gptPct}%</b> / Claude <b>${claudePct}%</b> / pU <b>${uPct}%</b>
+            </div>
+            ${top4.map(c => {
+              const p = (c.probability || 0) * 100;
+              return `<div class="mt-bar-row">
+                <div class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.display_name)}</div>
+                <div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${Math.max(2, p)}%"></div></div>
+                <div class="mono" style="text-align:right;">${p.toFixed(1)}%</div>
+              </div>`;
+            }).join("")}
+          </div>`;
+        }).join("") + `</div>`;
+      }
+
+      const oks = Object.values(state.results).filter(r => r.ok);
+      if (!oks.length) {
+        $("clusterContainer").innerHTML = `<div class="empty-state">完成测试后自动按协议指纹聚类</div>`;
+        $("matrixContainer").innerHTML = `<div class="empty-state">完成至少 2 个厂商的测试后生成矩阵</div>`;
+        $("diffDetailContainer").innerHTML = `<div class="empty-state">选择两个已完成测试的厂商即可并排比对</div>`;
+        return;
+      }
+
+      // Protocol Clusters
+      const groups = {};
+      for (const r of oks) {
+        const h = r.fingerprint?.protocol_hash || "UNKNOWN";
+        (groups[h] = groups[h] || []).push(r);
+      }
+      $("clusterContainer").innerHTML = `<div class="cluster-grid">` + Object.entries(groups).map(([hash, items]) => {
+        const c = hashColor(hash), fp = items[0].fingerprint;
+        return `<div class="cluster-box">
+          <div style="display:flex;justify-content:space-between;margin-bottom:7px;">
+            <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};">#${esc(hash)}</span>
+            <span class="pill">${items.length} 家同源</span>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:7px;">
+            ${items.map(it => `<span class="pill accent">${esc(it.provider_name)}</span>`).join("")}
+          </div>
+          <div class="mono" style="font-size:11px;color:var(--text-dim);line-height:1.65;">
+            <div>实返模型: <b style="color:var(--text);">${esc(items[0].returned_model || "-")}</b></div>
+            <div>ID 样式: ${esc(fp.id_style)} · 网关: ${esc(fp.server_family)} ${fp.edge_pop ? `(CF·${fp.edge_pop})` : ""}</div>
+          </div>
+        </div>`;
+      }).join("") + `</div>`;
+
+      // Diff selectors
+      const selA = $("selDiffA"), selB = $("selDiffB");
+      const opts = oks.map(r => `<option value="${esc(r.provider_id)}">${esc(r.provider_name)}</option>`).join("");
+      selA.innerHTML = opts; selB.innerHTML = opts;
+      const baseId = getBaselineId();
+      if (!state.diffA || !state.results[state.diffA]?.ok) state.diffA = baseId || oks[0].provider_id;
+      if (!state.diffB || !state.results[state.diffB]?.ok || state.diffB === state.diffA) {
+        state.diffB = (oks.find(x => x.provider_id !== state.diffA) || oks[0]).provider_id;
+      }
+      selA.value = state.diffA; selB.value = state.diffB;
+
+      // Pairwise Matrix
+      if (oks.length < 2) {
+        $("matrixContainer").innerHTML = `<div class="empty-state">至少需要 2 个成功厂商以生成矩阵</div>`;
+      } else {
+        let html = `<table class="matrix-table"><thead><tr><th style="text-align:left;">厂商 \\ 厂商</th>`;
+        for (const col of oks) html += `<th>${esc(col.provider_name)}</th>`;
+        html += `</tr></thead><tbody>`;
+        for (const row of oks) {
+          html += `<tr><td style="text-align:left;font-weight:700;white-space:nowrap;">${esc(row.provider_name)}</td>`;
+          for (const col of oks) {
+            if (row.provider_id === col.provider_id) {
+              html += `<td><div class="matrix-cell" style="background:var(--bg-input);color:var(--text-muted);">100%</div></td>`;
+            } else {
+              const sim = computeOverallSimilarity(row, col);
+              const pct = sim.combined;
+              const bg = pct >= 85 ? "rgba(34,197,94,0.24)" : pct >= 70 ? "rgba(56,189,248,0.20)" : pct >= 50 ? "rgba(245,158,11,0.22)" : "rgba(239,68,68,0.22)";
+              const fg = pct >= 85 ? "var(--green)" : pct >= 70 ? "var(--accent)" : pct >= 50 ? "var(--amber)" : "var(--red)";
+              html += `<td><div class="matrix-cell" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" style="background:${bg};color:${fg};" title="协议 ${sim.proto}% · ${sim.metricLabel} ${sim.text}%">${pct}%</div></td>`;
+            }
+          }
+          html += `</tr>`;
+        }
+        html += `</tbody></table>`;
+        $("matrixContainer").innerHTML = html;
+        $("matrixContainer").querySelectorAll(".matrix-cell[data-a]").forEach(cell => {
+          cell.addEventListener("click", () => {
+            state.diffA = cell.dataset.a; state.diffB = cell.dataset.b;
+            $("selDiffA").value = state.diffA; $("selDiffB").value = state.diffB;
+            renderDiffInspector();
+          });
+        });
+      }
+      renderDiffInspector();
+    }
+
+    function renderDiffInspector() {
+      const a = state.results[state.diffA], b = state.results[state.diffB];
+      if (!a?.ok || !b?.ok) { $("diffScoreBadges").innerHTML = ""; return; }
+      const sim = computeOverallSimilarity(a, b);
+      $("diffScoreBadges").innerHTML = `
+        <span class="pill ${sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red"}">综合 ${sim.combined}%</span>
+        <span class="pill accent">协议 ${sim.proto}%</span>
+        <span class="pill purple">${sim.metricLabel} ${sim.text}%</span>`;
+
+      const fa = a.fingerprint, fb = b.fingerprint, ma = a.metrics, mb = b.metrics;
+      const rows = [
+        ["实返模型", a.returned_model || "-", b.returned_model || "-"],
+        ["协议哈希", "#" + fa.protocol_hash, "#" + fb.protocol_hash],
+        ["Response ID 样式", `${fa.id_style} (${fa.response_id})`, `${fb.id_style} (${fb.response_id})`, fa.id_style === fb.id_style],
+        ["网关 / CF POP", `${fa.headers?.server || "-"} ${fa.edge_pop || ""}`, `${fb.headers?.server || "-"} ${fb.edge_pop || ""}`],
+        ["SSE 事件序列", (fa.event_sequence || []).join(" → "), (fb.event_sequence || []).join(" → ")],
+        ["流式节奏 (块/均/抖动)", `${ma.chunk_count}块 · ${ma.avg_inter_ms}ms · σ=${ma.jitter_ms}ms`, `${mb.chunk_count}块 · ${mb.avg_inter_ms}ms · σ=${mb.jitter_ms}ms`, true],
+        ["首字 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, true],
+      ];
+      const { htmlA, htmlB } = buildHighlightDiff(a.output_text, b.output_text);
+      $("diffDetailContainer").innerHTML = `
+        <div class="table-wrap"><table>
+          <thead><tr><th style="width:190px;">维度</th><th>A · ${esc(a.provider_name)}</th><th>B · ${esc(b.provider_name)}</th><th style="width:70px;">判定</th></tr></thead>
+          <tbody>${rows.map(([k, va, vb, eq]) => {
+            const same = eq !== undefined ? eq : String(va) === String(vb);
+            return `<tr><td style="color:var(--text-dim);font-weight:600;">${esc(k)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb)}</td><td>${same ? `<span style="color:var(--green);">一致</span>` : `<span style="color:var(--amber);font-weight:700;">差异</span>`}</td></tr>`;
+          }).join("")}</tbody>
+        </table></div>
+        <div class="text-diff-grid">
+          <div><div style="font-size:11.5px;font-weight:700;margin-bottom:5px;color:var(--accent);">A · ${esc(a.provider_name)}</div><div class="code-pane">${htmlA}</div></div>
+          <div><div style="font-size:11.5px;font-weight:700;margin-bottom:5px;color:var(--purple);">B · ${esc(b.provider_name)}</div><div class="code-pane">${htmlB}</div></div>
+        </div>`;
+    }
+
+    function renderStreams() {
+      const grid = $("streamGrid");
+      const active = state.providers.filter(p => state.results[p.id] || state.liveState[p.id]);
+      if (!active.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">运行测速后，此处实时展示各厂商流式输出与状态</div>`;
+        return;
+      }
+      grid.innerHTML = active.map(p => {
+        const r = state.results[p.id], ls = state.liveState[p.id] || {};
+        let badge = `<span class="pill">等待</span>`, body = "", foot = "";
+        if (ls.status === "running") {
+          badge = `<span class="pill accent"><span class="spinner"></span> ${esc(ls.stage)}</span>`;
+          body = esc(ls.preview || "等待首字节...");
+          foot = `<span class="mono">首字 ${fmtMs(ls.ttft_ms)} · ${fmtTps(ls.live_tps)}</span>`;
+        } else if (r?.ok) {
+          const svgMeta = getSvgMeta(r);
+          const svgExt = svgMeta ? extractSanitizedSvg(r.output_text || "") : null;
+          badge = svgMeta
+            ? `<span class="pill ${svgMeta.tier_class}">🐦 ${svgMeta.score}分</span>`
+            : `<span class="pill green">#${esc(r.fingerprint.protocol_hash)}</span>`;
+          body = svgExt
+            ? `<div class="svg-stage bg-light btn-stream-svg" data-pid="${esc(p.id)}" style="aspect-ratio:16/10;border-radius:6px;margin-bottom:6px;"><img src="${svgExt.dataUri}" alt="SVG" /></div><div style="max-height:80px;overflow:auto;">${esc((r.output_text || "").slice(0, 300))}</div>`
+            : esc(r.output_text || "(空)");
+          foot = `<span class="mono">${fmtMs(r.metrics.ttft_ms)} · ${fmtTps(r.metrics.output_tps)}</span><button class="btn sm btn-open-drw" data-id="${esc(p.id)}">详情</button>`;
+        } else if (r && !r.ok) {
+          badge = `<span class="pill red">${esc(r.error_tag || "失败")}</span>`;
+          body = `<span style="color:var(--red);">${esc(r.error)}</span>`;
+        }
+        return `<div class="stream-card">
+          <div class="stream-card-head"><strong>${esc(p.name)}</strong>${badge}</div>
+          <div class="stream-card-body">${body}</div>
+          <div class="stream-card-foot">${foot}</div>
+        </div>`;
+      }).join("");
+      grid.querySelectorAll(".btn-open-drw").forEach(b => b.addEventListener("click", () => openDrawer(b.dataset.id)));
+      grid.querySelectorAll(".btn-stream-svg").forEach(el => el.addEventListener("click", () => openSvgModal(el.dataset.pid)));
+    }
+
+    // ===================== Slide-Over Detail Drawer =====================
+    function openDrawer(providerId) {
+      const r = state.results[providerId];
+      if (!r) return;
+      state.drawerProviderId = providerId;
+      $("drawerTitle").textContent = `${r.provider_name || providerId} · 诊断详情`;
+      const canEnroll = Boolean(r.ok && state.mtResults[providerId]);
+      $("btnDrawerEnroll").style.display = canEnroll ? "inline-flex" : "none";
+      if (!r.ok) {
+        $("drawerBody").innerHTML = `
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">错误分类</div><div class="kv-v" style="color:var(--red);">${esc(r.error_tag || "请求失败")}</div></div>
+            <div class="kv-item"><div class="kv-k">HTTP 状态 / 耗时</div><div class="kv-v">${esc(r.http_status || "-")} / ${fmtMs(r.total_ms)}</div></div>
+            ${r.requested_model ? `<div class="kv-item"><div class="kv-k">请求模型</div><div class="kv-v">${esc(r.requested_model)}</div></div>` : ""}
+            <div class="kv-item" style="${r.requested_model ? "" : "grid-column:1/-1;"}"><div class="kv-k">请求地址</div><div class="kv-v">${esc(r.endpoint || "-")}</div></div>
+          </div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:5px;">原始报错</div>
+          <div class="code-pane" style="color:var(--red);margin-bottom:12px;">${esc(r.error)}</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:5px;">HTTP 响应头</div>
+          <div class="code-pane">${esc(JSON.stringify(r.headers || {}, null, 2))}</div>`;
+      } else {
+        const m = r.metrics, fp = r.fingerprint, mt = state.mtResults[providerId];
+        const mtHtml = mt ? `
+          <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+              <strong style="font-size:12.5px;">🎯 ModelTrace 归因 (${mt.used_outputs}轮·${mt.total_valid_numbers}数)</strong>
+              <span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>
+            </div>
+            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:6px;">pU=${(mt.unknown_probability*100).toFixed(1)}% ${mt.reject_reason_zh ? "· " + esc(mt.reject_reason_zh) : ""}</div>
+            ${(mt.results || []).slice(0, 5).map(c => {
+              const p = (c.probability || 0) * 100;
+              return `<div class="mt-bar-row"><div class="mono">${esc(c.display_name)}</div><div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${Math.max(2,p)}%"></div></div><div class="mono" style="text-align:right;">${p.toFixed(1)}%</div></div>`;
+            }).join("")}
+          </div>` : "";
+        const checks = (fp.probe_checks || []).map(c => `<span class="pill ${c.passed ? "green" : "red"}">${c.passed ? "✓" : "✕"} ${esc(c.name)}${c.detail ? ` (${esc(c.detail)})` : ""}</span>`).join(" ");
+        const drawerSvg = extractSanitizedSvg(r.output_text || "");
+        const drawerSvgMeta = getSvgMeta(r);
+        const svgPreviewHtml = drawerSvg ? `
+          <div style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:12px;">🐦 SVG 渲染预览 ${drawerSvgMeta ? `(${drawerSvgMeta.score}分 · ${esc(drawerSvgMeta.tier)})` : ""}</strong>
+              <span style="display:flex;gap:5px;">
+                <button class="btn sm" id="btnDrawerSvgZoom">🔍 放大对比</button>
+                <button class="btn sm" id="btnDrawerSvgDl">⬇ 下载 .svg</button>
+              </span>
+            </div>
+            <div class="svg-stage ${state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light")}" id="drawerSvgStage" style="border:1px solid var(--border);border-radius:9px;">
+              <img src="${drawerSvg.dataUri}" alt="SVG 预览" />
+            </div>
+          </div>` : "";
+        $("drawerBody").innerHTML = `
+          ${mtHtml}
+          ${svgPreviewHtml}
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">请求 → 实返模型</div><div class="kv-v">${esc(r.requested_model)} → ${esc(r.returned_model || "-")}</div></div>
+            <div class="kv-item"><div class="kv-k">协议指纹 / 文本哈希</div><div class="kv-v">#${esc(fp.protocol_hash)} / #${esc(fp.text_hash)}</div></div>
+            <div class="kv-item"><div class="kv-k">TTFB / 首字 TTFT / 首可见字</div><div class="kv-v">${fmtMs(m.ttfb_ms)} / ${fmtMs(m.ttft_ms)} / ${fmtMs(m.first_text_ms)}</div></div>
+            <div class="kv-item"><div class="kv-k">总耗时 / 生成耗时</div><div class="kv-v">${fmtMs(m.total_ms)} / ${fmtMs(m.gen_ms)}</div></div>
+            <div class="kv-item"><div class="kv-k">输出 TPS / 含思考总 / 端到端</div><div class="kv-v" style="color:var(--green);">${fmtTps(m.output_tps)} / ${fmtTps(m.total_gen_tps)} / ${fmtTps(m.e2e_tps)}</div></div>
+            <div class="kv-item"><div class="kv-k">TPS 统计口径 / 假流式检测</div><div class="kv-v">${m.tps_method === "visible_decode" ? "纯可见解码(扣隐藏思考)" : (m.tps_method === "e2e_fake_stream" ? "⚠ 假流式回退端到端" : "首字→末字精确解码")}</div></div>
+            <div class="kv-item"><div class="kv-k">Token (入/总出/可见/思考)</div><div class="kv-v">${m.input_tokens ?? "-"} / ${m.output_tokens} / ${m.visible_tokens ?? "-"} / ${m.reasoning_tokens ?? "-"} (${m.token_source})</div></div>
+            <div class="kv-item"><div class="kv-k">Response ID 样式</div><div class="kv-v">${esc(fp.id_style)} (${esc(fp.response_id || "-")})</div></div>
+            <div class="kv-item"><div class="kv-k">流式块 / 均值 / 抖动</div><div class="kv-v">${m.chunk_count}块 · ${m.avg_inter_ms}ms · σ=${m.jitter_ms}ms</div></div>
+            <div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">接口 &amp; 网关节点</div><div class="kv-v">${esc(r.endpoint)} · ${esc(fp.headers?.server || "-")} ${fp.edge_pop ? "(CF·" + fp.edge_pop + ")" : ""}</div></div>
+          </div>
+          ${checks ? `<div style="margin-bottom:10px;display:flex;gap:5px;flex-wrap:wrap;">${checks}</div>` : ""}
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <span style="font-size:12px;font-weight:700;">模型输出正文</span>
+            <button class="btn sm" id="btnDrawerCopyOutput">📋 复制输出</button>
+          </div>
+          <div class="code-pane" style="margin-bottom:12px;">${esc(r.output_text || "(空)")}</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:5px;">SSE 事件统计</div>
+          <div class="code-pane" style="margin-bottom:12px;">${esc(JSON.stringify(fp.event_counts || {}, null, 2))}</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:5px;">诊断 HTTP 响应头</div>
+          <div class="code-pane">${esc(JSON.stringify(fp.headers || {}, null, 2))}</div>`;
+        if ($("btnDrawerCopyOutput")) $("btnDrawerCopyOutput").addEventListener("click", () => copyText(r.output_text || "", "输出正文"));
+        if ($("btnDrawerSvgZoom")) $("btnDrawerSvgZoom").addEventListener("click", () => openSvgModal(providerId));
+        if ($("drawerSvgStage")) $("drawerSvgStage").addEventListener("click", () => openSvgModal(providerId));
+        if ($("btnDrawerSvgDl")) $("btnDrawerSvgDl").addEventListener("click", () => downloadSvgForProvider(providerId));
+      }
+      $("drawerBackdrop").classList.add("open");
+      $("detailDrawer").classList.add("open");
+      renderTable();
+    }
+
+    function closeDrawer() {
+      state.drawerProviderId = null;
+      $("drawerBackdrop").classList.remove("open");
+      $("detailDrawer").classList.remove("open");
+      renderTable();
+    }
+
+    // ===================== Exports & Sync =====================
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    function exportStandaloneHtml() {
+      const tested = Object.values(state.results);
+      if (!tested.length) { showToast("请先运行测速再导出报告。", "warn"); return; }
+      const baseRes = state.results[getBaselineId()];
+      const rows = tested.map(r => {
+        if (!r.ok) return `<tr><td><b>${esc(r.provider_name)}</b></td><td colspan="5" style="color:#ef4444;">${esc(r.error_tag || "失败")}: ${esc(r.error)}</td></tr>`;
+        const m = r.metrics, fp = r.fingerprint, mt = state.mtResults[r.provider_id], sm = getSvgMeta(r);
+        const sim = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? "★ 基准" : computeOverallSimilarity(baseRes, r).combined + "%") : "-";
+        const verdictTxt = sm ? `🐦 SVG ${sm.score}分 (${sm.tier})` : (mt ? mt.verdict_label : sim);
+        return `<tr><td><b>${esc(r.provider_name)}</b></td><td>${esc(r.requested_model)} → <b>${esc(r.returned_model || "-")}</b></td><td><b>${fmtMs(m.ttft_ms)}</b></td><td><b>${fmtMs(m.total_ms)}</b></td><td style="color:#22c55e;"><b>${fmtTps(m.output_tps)}</b></td><td><code>#${esc(fp.protocol_hash)}</code> · ${esc(verdictTxt)}</td></tr>`;
+      }).join("");
+      const svgCardsHtml = tested
+        .filter(r => r.ok && extractSanitizedSvg(r.output_text || ""))
+        .map(r => {
+          const ext = extractSanitizedSvg(r.output_text || "");
+          const mt = getSvgMeta(r);
+          return `<div style="background:#101723;border:1px solid #223047;border-radius:10px;overflow:hidden;">
+            <div style="padding:9px 12px;border-bottom:1px solid #1a2536;display:flex;justify-content:space-between;align-items:center;">
+              <div><b>${esc(r.provider_name)}</b><div style="font-size:11px;color:#94a5be;">${esc(r.returned_model || r.requested_model)}</div></div>
+              ${mt ? `<span style="font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(56,189,248,0.16);color:#38bdf8;">${mt.score}分 · ${esc(mt.tier)}</span>` : ""}
+            </div>
+            <div style="background:#fff;aspect-ratio:4/3;display:grid;place-items:center;padding:8px;"><img src="${ext.dataUri}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>
+            <div style="padding:7px 12px;font-size:11px;color:#94a5be;display:flex;justify-content:space-between;">
+              <span>${mt ? `${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线` : ""}</span>
+              <span>首字 ${fmtMs(r.metrics.ttft_ms)} · 总 ${fmtMs(r.metrics.total_ms)}</span>
+            </div>
+          </div>`;
+        }).join("");
+      const svgGallerySection = svgCardsHtml
+        ? `<h3 style="margin:24px 0 12px;">🐦 鹈鹕骑车 SVG 视觉对比画廊</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">${svgCardsHtml}</div>`
+        : "";
+      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(app)} 厂商测速报告</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#090d14;color:#edf2fa;padding:28px;max-width:1280px;margin:auto}table{width:100%;border-collapse:collapse;background:#101723;border:1px solid #223047;font-size:13px}th,td{padding:10px 12px;border-bottom:1px solid #1a2536;text-align:left}th{background:#0c121d;color:#94a5be}</style></head><body><h2>${esc(app)} 厂商延迟与指纹比对报告</h2><p style="color:#94a5be;font-size:12px;">时间: ${new Date().toLocaleString()} · 模式: ${esc(state.activePreset)} · 基准: ${esc(baseRes?.provider_name || "-")} · 无密钥脱敏版</p><table><thead><tr><th>厂商</th><th>模型</th><th>首字 TTFT</th><th>总耗时</th><th>输出 TPS</th><th>指纹 / 质量结论</th></tr></thead><tbody>${rows}</tbody></table>${svgGallerySection}</body></html>`;
+      downloadFile(`${app}-report-${new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")}.html`, html, "text/html;charset=utf-8");
+    }
+
+    async function syncModelTraceBank() {
+      const btns = [$("btnSyncModelTrace"), $("btnModalSyncGithub")].filter(Boolean);
+      btns.forEach(b => { b.disabled = true; b.textContent = "⏳ 正在从 GitHub 同步..."; });
+      if ($("bankSyncStatus")) $("bankSyncStatus").textContent = "正在连接 raw.githubusercontent.com/xqy2006/ModelTrace ...";
+      try {
+        const res = await fetch(`${API_BASE}/api/modeltrace/sync`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ proxy_mode: $("selProxy").value, proxy_url: $("inpCustomProxy").value.trim() }),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "同步失败");
+        await loadModelTraceEngine(true);
+        const m = data.modeltrace_meta;
+        const msg = m.changed
+          ? `✅ 已更新！最新构建于 ${(m.built_at || "").slice(0, 10)}，共 ${m.model_count} 个模型${m.added_models?.length ? "，新增: " + m.added_models.join(", ") : ""}。`
+          : `✅ 已是最新版本（构建于 ${(m.built_at || "").slice(0, 10)}，共 ${m.model_count} 个模型）。`;
+        if ($("bankSyncStatus")) $("bankSyncStatus").innerHTML = `<span style="color:var(--green);">${esc(msg)}</span>`;
+        showToast(msg, "success", 4000);
+      } catch (e) {
+        if ($("bankSyncStatus")) $("bankSyncStatus").innerHTML = `<span style="color:var(--red);">同步失败: ${esc(e.message)}</span>`;
+        showToast("同步失败: " + e.message, "error", 4500);
+      } finally {
+        if ($("btnSyncModelTrace")) { $("btnSyncModelTrace").disabled = false; $("btnSyncModelTrace").textContent = "🔄 从 GitHub 同步最新库"; }
+        if ($("btnModalSyncGithub")) { $("btnModalSyncGithub").disabled = false; $("btnModalSyncGithub").textContent = "🔄 立即从 GitHub 更新"; }
+      }
+    }
+
+    function openBankModal() {
+      $("bankModalBackdrop").style.display = "flex";
+      if (state.mtBank) {
+        $("bankModalPublicInfo").textContent = `当前版本: ${state.mtBank.schema} · 构建于 ${(state.mtBank.built_at || "").slice(0, 10)} · 共 ${(state.mtBank.models || []).length} 个模型`;
+      }
+      renderCustomBankList();
+    }
+    function closeBankModal() { $("bankModalBackdrop").style.display = "none"; }
+
+    // ===================== Wiring =====================
+    document.querySelectorAll(".sc-card").forEach(card => {
+      card.addEventListener("click", () => applyPreset(card.dataset.preset));
+    });
+    document.querySelectorAll(".sc-run-btn").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyPreset(btn.dataset.preset);
+        if (btn.dataset.preset === "pelican") switchTab("svg");
+        runBatch([...state.selectedIds]);
+      });
+    });
+
+    $("inpSearch").addEventListener("input", (e) => {
+      state.searchQuery = e.target.value || "";
+      renderTable();
+    });
+
+    document.querySelectorAll("#svgBgChips .fchip, #svgModalBgChips .fchip").forEach(ch => {
+      ch.addEventListener("click", () => setSvgBg(ch.dataset.svgBg));
+    });
+    $("selSvgSort").addEventListener("change", (e) => { state.svgSort = e.target.value; renderSvgGallery(); });
+    $("btnToggleBlind").addEventListener("click", () => {
+      state.svgBlind = !state.svgBlind;
+      if (state.svgBlind) state.svgBlindOrder = [];
+      renderSvgGallery();
+      if (state.svgModalPid) openSvgModal(state.svgModalPid);
+      showToast(state.svgBlind ? "已进入盲测模式，作品顺序已随机洗牌" : "已退出盲测模式，揭晓全部厂商", "info", 2400);
+    });
+    $("btnRevealBlind").addEventListener("click", () => {
+      state.svgBlind = false;
+      renderSvgGallery();
+      if (state.svgModalPid) openSvgModal(state.svgModalPid);
+      showToast("已揭晓全部厂商与模型名称", "success", 2400);
+    });
+    $("btnRunPelicanFromGallery").addEventListener("click", () => {
+      applyPreset("pelican");
+      runBatch([...state.selectedIds]);
+    });
+    $("btnProgressToGallery").addEventListener("click", () => switchTab("svg"));
+    $("btnBackToCurrent").addEventListener("click", () => {
+      state.viewingHistoryId = "current";
+      if ($("selHistory")) $("selHistory").value = "current";
+      restoreStateFromStorage(true);
+      recomputeAllModelTrace();
+      renderAll();
+    });
+    $("btnSvgPrev").addEventListener("click", () => stepSvgModal(-1));
+    $("btnSvgNext").addEventListener("click", () => stepSvgModal(1));
+    $("selSvgCompare").addEventListener("change", (e) => {
+      state.svgComparePid = e.target.value || "";
+      renderSvgModal();
+    });
+    $("btnSvgModalCopy").addEventListener("click", () => {
+      if (!state.svgModalPid) return;
+      const ext = extractSanitizedSvg(state.results[state.svgModalPid]?.output_text || "");
+      if (ext) copyText(ext.safeSvg, "SVG 源码");
+    });
+    $("btnSvgModalDownload").addEventListener("click", () => {
+      if (state.svgModalPid) downloadSvgForProvider(state.svgModalPid);
+    });
+    $("btnCloseSvgModal").addEventListener("click", closeSvgModal);
+    $("svgModalBackdrop").addEventListener("click", (e) => { if (e.target === $("svgModalBackdrop")) closeSvgModal(); });
+
+    $("btnToggleAdv").addEventListener("click", () => $("advPanel").classList.toggle("open"));
+    ["selProbe", "selEffort", "selRounds", "selConcurrency"].forEach(id => $(id).addEventListener("change", updateConfigSummary));
+    $("selProxy").addEventListener("change", () => {
+      $("customProxyField").style.display = $("selProxy").value === "custom" ? "block" : "none";
+      saveNetConfig();
+    });
+    $("inpCustomProxy").addEventListener("input", saveNetConfig);
+    $("selTimeout").addEventListener("change", saveNetConfig);
+
+    $("selBatchModel").addEventListener("change", (e) => {
+      const v = e.target.value;
+      if (v === "__reset__") {
+        state.modelOverrides = {};
+        showToast("已全部恢复各自默认模型", "info", 2200);
+      } else if (v !== "__keep__") {
+        state.providers.forEach(p => { state.modelOverrides[p.id] = v; });
+        showToast(`已将全部厂商模型统一为 ${v}`, "info", 2200);
+      }
+      e.target.value = "__keep__";
+      saveStateToStorage(false);
+      renderTable();
+    });
+
+    $("selHistory").addEventListener("change", (e) => {
+      const id = e.target.value;
+      state.viewingHistoryId = id;
+      if (id === "current") {
+        restoreStateFromStorage(true);
+      } else {
+        const snap = state.history.find(h => h.id === id);
+        if (snap) {
+          state.results = structuredClone(snap.results);
+          state.roundHistory = structuredClone(snap.roundHistory || {});
+        }
+      }
+      recomputeAllModelTrace();
+      renderAll();
+    });
+
+    document.querySelectorAll("#filterChips .fchip").forEach(ch => {
+      ch.addEventListener("click", () => {
+        document.querySelectorAll("#filterChips .fchip").forEach(x => x.classList.remove("active"));
+        ch.classList.add("active");
+        state.filter = ch.dataset.filter;
+        renderTable();
+      });
+    });
+
+    $("btnRunAll").addEventListener("click", () => runBatch([...state.selectedIds]));
+    $("btnStop").addEventListener("click", stopAll);
+    $("btnRetryFailed").addEventListener("click", () => {
+      const failedIds = Object.values(state.results).filter(r => !r.ok).map(r => r.provider_id);
+      if (failedIds.length) runBatch(failedIds);
+    });
+    async function syncProviderModels(providerId = "") {
+      const btn = $("btnSyncModels");
+      const origText = btn ? btn.textContent : "";
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = providerId ? "⏳ 同步中..." : "⏳ 正在同步各厂商模型...";
+      }
+      try {
+        const res = await fetch(`${API_BASE}/api/providers/sync-models`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            app,
+            provider_id: providerId || "",
+            proxy_mode: $("selProxy")?.value || "system",
+            proxy_url: $("inpCustomProxy")?.value || "",
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "同步失败");
+        await loadProviders();
+        if (providerId) {
+          const r = (data.results || {})[providerId];
+          if (r && !r.ok) {
+            $("dbBadge").className = "pill amber";
+            $("dbBadge").textContent = `模型同步失败: ${r.error || "未知错误"}`;
+            showToast(`模型同步失败: ${r.error || "未知错误"}`, "warn", 4000);
+          } else {
+            $("dbBadge").className = "pill green";
+            $("dbBadge").innerHTML = `<span class="dot"></span>已同步 ${(r?.models || []).length} 个模型`;
+            showToast(`已同步 ${(r?.models || []).length} 个模型`, "success", 2600);
+          }
+        } else {
+          $("dbBadge").className = data.synced > 0 ? "pill green" : "pill amber";
+          $("dbBadge").innerHTML = `<span class="dot"></span>模型同步完成: ${data.synced}/${data.total} 厂商`;
+          showToast(`模型同步完成：成功 ${data.synced}/${data.total} 家厂商`, data.synced > 0 ? "success" : "warn", 3200);
+        }
+      } catch (e) {
+        showToast("同步厂商模型失败: " + e.message, "error", 4500);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = origText || "📡 同步厂商模型";
+        }
+      }
+    }
+
+    $("btnReload").addEventListener("click", loadProviders);
+    $("btnSyncModels").addEventListener("click", () => syncProviderModels(""));
+    $("btnExportHtml").addEventListener("click", exportStandaloneHtml);
+    $("btnExportJson").addEventListener("click", () => downloadFile(`${app}-bench-${Date.now()}.json`, JSON.stringify({ app, exported_at: new Date().toISOString(), results: state.results }, null, 2), "application/json"));
+    $("btnTheme").addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
+    $("btnShutdown").addEventListener("click", async () => {
+      if (!confirm("确定关闭本地测速后台服务吗？关闭后下次双击 CodexBenchmark.exe 或 start.bat 即可重新打开。")) return;
+      lifecycleClosed = true;
+      if (lifecycleSource) { try { lifecycleSource.close(); } catch {} lifecycleSource = null; }
+      try { await fetch(`${API_BASE}/api/shutdown`, { method: "POST" }); } catch {}
+      $("dbBadge").className = "pill red";
+      $("dbBadge").textContent = "后台服务已关闭";
+      setTimeout(() => { try { window.close(); } catch {} }, 150);
+    });
+    $("btnSyncModelTrace").addEventListener("click", syncModelTraceBank);
+    $("btnOpenBankModal").addEventListener("click", openBankModal);
+    $("btnCloseBankModal").addEventListener("click", closeBankModal);
+    $("bankModalBackdrop").addEventListener("click", (e) => { if (e.target === $("bankModalBackdrop")) closeBankModal(); });
+    $("btnModalSyncGithub").addEventListener("click", syncModelTraceBank);
+    $("btnEnrollBaseline").addEventListener("click", () => {
+      const baseId = getBaselineId();
+      if (!baseId) { showToast("请先测试你的官方账号。", "warn"); return; }
+      enrollProviderToCustomBank(baseId);
+    });
+    $("btnDrawerEnroll").addEventListener("click", () => {
+      if (state.drawerProviderId) enrollProviderToCustomBank(state.drawerProviderId);
+    });
+    $("selMtOpPoint").addEventListener("change", (e) => { state.mtOperatingPoint = e.target.value; recomputeAllModelTrace(); renderAll(); });
+    $("selDiffA").addEventListener("change", (e) => { state.diffA = e.target.value; renderDiffInspector(); });
+    $("selDiffB").addEventListener("change", (e) => { state.diffB = e.target.value; renderDiffInspector(); });
+
+    $("chkAll").addEventListener("change", (e) => {
+      state.selectedIds.clear();
+      if (e.target.checked) state.providers.forEach(p => { if (p.has_credential) state.selectedIds.add(p.id); });
+      renderKpis(); renderTable();
+    });
+    $("btnSelectAll").addEventListener("click", () => { $("chkAll").checked = true; state.providers.forEach(p => { if (p.has_credential) state.selectedIds.add(p.id); }); renderKpis(); renderTable(); });
+    $("btnSelectNone").addEventListener("click", () => { $("chkAll").checked = false; state.selectedIds.clear(); renderKpis(); renderTable(); });
+    $("btnClearResults").addEventListener("click", () => {
+      state.results = {}; state.roundHistory = {}; state.liveState = {}; state.mtResults = {};
+      state.viewingHistoryId = "current";
+      if ($("selHistory")) $("selHistory").value = "current";
+      closeDrawer(); closeSvgModal(); saveStateToStorage(false); renderAll();
+    });
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll("th.sortable").forEach(th => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort;
+        if (state.sortKey === key) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+        else { state.sortKey = key; state.sortDir = (key === "output_tps" || key === "similarity") ? "desc" : "asc"; }
+        renderTable();
+      });
+    });
+
+    $("btnCloseDrawer").addEventListener("click", closeDrawer);
+    $("drawerBackdrop").addEventListener("click", closeDrawer);
+    $("btnDrawerRetest").addEventListener("click", () => {
+      if (state.drawerProviderId) testProvider(state.drawerProviderId, Math.max(1, Number($("selRounds").value || 1)), false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (state.svgModalPid) closeSvgModal();
+        else if ($("bankModalBackdrop")?.style.display === "flex") closeBankModal();
+        else closeDrawer();
+      } else if (state.svgModalPid && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const tag = (document.activeElement?.tagName || "").toLowerCase();
+        if (tag !== "input" && tag !== "textarea" && tag !== "select") {
+          e.preventDefault();
+          stepSvgModal(e.key === "ArrowLeft" ? -1 : 1);
+        }
+      }
+    });
+
+    // ===================== Window Lifecycle (Auto-exit backend on close) =====================
+    const CLIENT_ID = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let lifecycleSource = null;
+    let lifecycleClosed = false;
+
+    function startLifecycleHeartbeat() {
+      if (lifecycleClosed || !window.EventSource) return;
+      try {
+        lifecycleSource = new EventSource(`${API_BASE}/api/lifecycle?client_id=${encodeURIComponent(CLIENT_ID)}`);
+      } catch {}
+    }
+
+    function notifyClientLeave() {
+      if (lifecycleClosed) return;
+      lifecycleClosed = true;
+      if (lifecycleSource) {
+        try { lifecycleSource.close(); } catch {}
+        lifecycleSource = null;
+      }
+      const leaveUrl = `${API_BASE}/api/client-leave?client_id=${encodeURIComponent(CLIENT_ID)}`;
+      if (navigator.sendBeacon) {
+        try { navigator.sendBeacon(leaveUrl); return; } catch {}
+      }
+      try { fetch(leaveUrl, { method: "POST", keepalive: true }); } catch {}
+    }
+
+    window.addEventListener("pagehide", notifyClientLeave);
+    window.addEventListener("beforeunload", notifyClientLeave);
+
+    // Boot
+    startLifecycleHeartbeat();
+    restoreNetConfig();
+    restoreStateFromStorage();
+    loadProviders();
+    loadCustomBank();
+    loadModelTraceEngine();
+  </script>
+</body>
+</html>
+
