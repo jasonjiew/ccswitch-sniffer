@@ -124,17 +124,56 @@
     @media (max-width: 1180px) { .scenarios { grid-template-columns: repeat(2, 1fr); } }
     @media (max-width: 680px) { .scenarios { grid-template-columns: 1fr; } }
     .sc-card {
+      --sc-color: var(--accent);
+      --sc-soft: rgba(56,189,248,0.14);
+      position: relative;
       background: var(--bg-elev); border: 1.5px solid var(--border); border-radius: var(--radius);
-      padding: 12px 14px; cursor: pointer; transition: all .15s ease;
+      padding: 12px 14px; cursor: pointer; transition: all .16s ease;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .sc-card:hover { border-color: var(--accent); background: var(--bg-hover); }
+    .sc-card[data-preset="fast"]       { --sc-color: var(--green);  --sc-soft: rgba(34,197,94,0.13); }
+    .sc-card[data-preset="checkup"]    { --sc-color: var(--accent); --sc-soft: rgba(56,189,248,0.14); }
+    .sc-card[data-preset="modeltrace"] { --sc-color: var(--purple); --sc-soft: rgba(167,139,250,0.15); }
+    .sc-card[data-preset="pelican"]    { --sc-color: var(--amber);  --sc-soft: rgba(245,158,11,0.15); }
+    .sc-card:hover:not(.dimmed) { border-color: var(--sc-color); background: var(--bg-hover); }
     .sc-card.active {
-      border-color: var(--accent);
-      background: linear-gradient(135deg, rgba(56,189,248,0.12), rgba(99,102,241,0.06));
-      box-shadow: 0 0 0 1px rgba(56,189,248,0.22);
+      border-width: 2px;
+      border-color: var(--sc-color);
+      background: linear-gradient(135deg, var(--sc-soft), transparent 78%);
+      box-shadow: 0 0 0 2px var(--sc-soft), 0 8px 22px rgba(0,0,0,0.22);
     }
-    .sc-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .sc-card.running {
+      border-width: 2px;
+      border-color: var(--sc-color);
+      background: linear-gradient(135deg, var(--sc-soft), rgba(56,189,248,0.04));
+      animation: sc-pulse 1.5s ease-in-out infinite;
+    }
+    .sc-card.dimmed { opacity: 0.44; pointer-events: none; filter: saturate(0.5); }
+    @keyframes sc-pulse {
+      0%, 100% { box-shadow: 0 0 0 2px var(--sc-soft); }
+      50% { box-shadow: 0 0 0 5px var(--sc-soft); }
+    }
+    .sc-state-badge {
+      display: none; align-items: center; gap: 4px;
+      padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      color: #fff; background: var(--sc-color); white-space: nowrap;
+    }
+    .sc-card.active .sc-state-badge,
+    .sc-card.running .sc-state-badge { display: inline-flex; }
+    .sc-card[data-preset="fast"] .sc-state-badge,
+    .sc-card[data-preset="checkup"] .sc-state-badge,
+    .sc-card[data-preset="pelican"] .sc-state-badge { color: #090d14; }
+    .sc-card.active .sc-run-btn,
+    .sc-card.running .sc-run-btn {
+      background: var(--sc-color); border-color: transparent; color: #fff; font-weight: 700;
+    }
+    .sc-card[data-preset="fast"].active .sc-run-btn,
+    .sc-card[data-preset="fast"].running .sc-run-btn,
+    .sc-card[data-preset="checkup"].active .sc-run-btn,
+    .sc-card[data-preset="checkup"].running .sc-run-btn,
+    .sc-card[data-preset="pelican"].active .sc-run-btn,
+    .sc-card[data-preset="pelican"].running .sc-run-btn { color: #090d14; }
+    .sc-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .sc-desc { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; }
     .sc-meta { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin-top: 4px; }
 
@@ -348,8 +387,23 @@
       background-size: 18px 18px;
       background-position: 0 0, 0 9px, 9px -9px, -9px 0;
     }
-    .svg-stage img {
-      max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block;
+    .svg-stage img,
+    .svg-stage iframe {
+      max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: block; border: 0;
+    }
+    .svg-sandbox-toggle {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-dim);
+      padding: 4px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-input);
+      cursor: pointer; user-select: none; white-space: nowrap;
+    }
+    .svg-sandbox-toggle.on {
+      border-color: var(--amber); color: var(--amber); background: rgba(245,158,11,0.12);
+    }
+    .svg-sandbox-toggle input { accent-color: var(--amber); margin: 0; cursor: pointer; }
+    .svg-notice-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 8px 12px; margin-bottom: 10px; border-radius: 9px; font-size: 12px;
+      background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); color: var(--text);
     }
     .svg-stage-err {
       text-align: center; padding: 18px; font-size: 12px; color: var(--red); cursor: default;
@@ -467,33 +521,33 @@
     <section class="scenarios" id="scenarioCards">
       <div class="sc-card active" data-preset="fast">
         <div>
-          <div class="sc-title">⚡ 极速延迟测速 <span class="pill green">推荐日常</span></div>
+          <div class="sc-title">⚡ 极速延迟测速 <span class="pill green">推荐日常</span> <span class="sc-state-badge" data-sc-badge="fast">✓ 已选</span></div>
           <div class="sc-desc">几秒内测出全部厂商：通不通、首字 TTFT、总耗时、输出 TPS</div>
-          <div class="sc-meta">极速探针 · low 推理 · 1 轮 · 并发 5</div>
+          <div class="sc-meta">极速探针 · low 推理 · 1 轮 · 并发 1</div>
         </div>
-        <button class="btn primary sm sc-run-btn" data-preset="fast">▶ 测</button>
+        <button class="btn sm sc-run-btn" data-preset="fast">▶ 开测</button>
       </div>
       <div class="sc-card" data-preset="checkup">
         <div>
-          <div class="sc-title">🛡 协议与防降级体检 <span class="pill accent">综合</span></div>
+          <div class="sc-title">🛡 协议与防降级体检 <span class="pill accent">综合</span> <span class="sc-state-badge" data-sc-badge="checkup">✓ 已选</span></div>
           <div class="sc-desc">测速 + 精确计算/反转校验 + 协议指纹 + 与官方基准相似度</div>
-          <div class="sc-meta">标准指纹探针 · low 推理 · 1 轮 · 并发 4</div>
+          <div class="sc-meta">标准指纹探针 · low 推理 · 1 轮 · 并发 1</div>
         </div>
         <button class="btn sm sc-run-btn" data-preset="checkup">▶ 测</button>
       </div>
       <div class="sc-card" data-preset="modeltrace">
         <div>
-          <div class="sc-title">🧬 ModelTrace 深度验真 <span class="pill purple">公开库</span></div>
+          <div class="sc-title">🧬 ModelTrace 深度验真 <span class="pill purple">公开库</span> <span class="sc-state-badge" data-sc-badge="modeltrace">✓ 已选</span></div>
           <div class="sc-desc">用 22 模型公开基准库 3 轮联合开集归因，揪出调包与跨家族换皮</div>
-          <div class="sc-meta">ModelTrace v6 · low 推理 · 3 轮 · 并发 4</div>
+          <div class="sc-meta">ModelTrace v6 · low 推理 · 3 轮 · 并发 1</div>
         </div>
         <button class="btn sm sc-run-btn" data-preset="modeltrace">▶ 测</button>
       </div>
       <div class="sc-card" data-preset="pelican">
         <div>
-          <div class="sc-title">🐦 鹈鹕骑车 SVG 盲测 <span class="pill amber">测降智</span></div>
-          <div class="sc-desc">经典 Pelican on a Bicycle 矢量绘图测试，画廊对比 + 结构评分，一眼看穿降智</div>
-          <div class="sc-meta">SVG 构图探针 · low 推理 · 1 轮 · 并发 4</div>
+          <div class="sc-title">🐦 鹈鹕骑车 SVG 测试 <span class="pill amber">测降智</span> <span class="sc-state-badge" data-sc-badge="pelican">✓ 已选</span></div>
+          <div class="sc-desc">默认纯 SMIL/CSS 动态鹈鹕 SVG（可切静态/自定义），画廊对比 + 复杂度分</div>
+          <div class="sc-meta">SVG 探针 · 可改提示词 · low 推理 · 并发 1</div>
         </div>
         <button class="btn sm sc-run-btn" data-preset="pelican">▶ 测</button>
       </div>
@@ -503,7 +557,7 @@
     <section class="toolbar-card">
       <div class="toolbar-main">
         <div class="actions">
-          <button class="btn primary" id="btnRunAll">▶ 开始测试已选 (<span id="runCountText">0</span>)</button>
+          <button class="btn primary" id="btnRunAll">▶ <span id="runBtnLabel">开始测试</span> (<span id="runCountText">0</span>)</button>
           <button class="btn danger" id="btnStop" style="display:none;">■ 停止</button>
           <button class="btn" id="btnRetryFailed" style="display:none;">↻ 仅重测失败 (<span id="failedCountText">0</span>)</button>
           <div class="filter-chips" id="filterChips">
@@ -519,7 +573,7 @@
             <option value="__keep__">模型: 按各行配置</option>
             <option value="__reset__">↺ 全部恢复默认模型</option>
           </select>
-          <span class="pill mono" id="cfgSummaryPill">low · 1轮 · 并发5</span>
+          <span class="pill mono" id="cfgSummaryPill">low · 1轮 · 并发1</span>
           <button class="btn" id="btnToggleAdv">⚙ 高级参数</button>
         </div>
       </div>
@@ -545,10 +599,10 @@
           <div class="field">
             <label>并发数</label>
             <select id="selConcurrency">
-              <option value="1">1 (串行最准)</option>
+              <option value="1" selected>1 (串行最准·默认)</option>
               <option value="3">3</option>
               <option value="4">4</option>
-              <option value="5" selected>5 (快速)</option>
+              <option value="5">5 (快速)</option>
               <option value="99">全部并发</option>
             </select>
           </div>
@@ -721,18 +775,33 @@
               <button class="fchip" data-svg-bg="dark">深底</button>
               <button class="fchip" data-svg-bg="checker">棋盘</button>
             </div>
-            <select id="selSvgSort" class="btn sm" title="画廊排序方式">
-              <option value="score">排序: 结构分从高到低</option>
+            <select id="selSvgSort" class="btn sm" title="复杂度评分仅反映图元/曲线/配色/体量等代码维度，非视觉画质打分">
+              <option value="score">排序: 复杂度分从高到低</option>
               <option value="total_ms">排序: 总耗时从快到慢</option>
               <option value="ttft_ms">排序: 首字从快到慢</option>
               <option value="default">排序: 厂商列表顺序</option>
             </select>
+            <label class="svg-sandbox-toggle" id="lblSvgAllowScript" title="默认使用安全的 &lt;img&gt; 预览（可播 SMIL/CSS 动画，剥离 &lt;script&gt;）；开启后使用严格隔离的 sandbox iframe（无同源权限、禁外链）播放 JS/交互动画。">
+              <input type="checkbox" id="chkSvgAllowScript" />
+              <span>⚡ 沙箱播放 JS</span>
+            </label>
             <button class="btn sm" id="btnToggleBlind" title="隐藏厂商与模型名称并随机打乱，纯靠画质盲测对比">🙈 盲测模式</button>
-            <button class="btn sm primary" id="btnRunPelicanFromGallery">▶ 运行鹈鹕盲测</button>
-            <button class="btn sm" id="btnRunPelicanAnimFromGallery" title="要求仅用 SMIL / CSS @keyframes 实现循环动画（无 JS，画廊内可直接播放）">🎬 动态版盲测</button>
+            <button class="btn sm primary" id="btnRunPelicanFromGallery">▶ 运行 SVG 测试</button>
           </div>
         </div>
+        <div style="padding:10px 14px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label for="inpPelicanPrompt" style="font-size:12px;color:var(--text-dim);white-space:nowrap;">提示词</label>
+          <input id="inpPelicanPrompt" type="text" class="search-input" style="flex:1;min-width:260px;width:auto;font-family:var(--mono);font-size:12px;" value='Generate an animated SVG of a pelican riding a bicycle with explicit viewBox="0 0 600 450". Spin both wheels around their hub centers, rotate the pedals/crankset, add subtle pelican bobbing/wing motion, and scroll clouds or road dashes with repeatCount="indefinite" or CSS infinite @keyframes. Use ONLY declarative SMIL (&lt;animate&gt;, &lt;animateTransform&gt;) or CSS @keyframes inside &lt;style&gt;. Do NOT use &lt;script&gt;, external links, or foreignObject. Output ONLY raw &lt;svg&gt;...&lt;/svg&gt; code.' placeholder="输入自定义 SVG 提示词" />
+          <div class="filter-chips" id="pelicanPromptPresets" title="一键填入提示词预设">
+            <button class="fchip active" data-prompt-preset="anim">🎬 纯 SMIL/CSS 动画</button>
+            <button class="fchip" data-prompt-preset="static">经典静态</button>
+          </div>
+          <button class="btn sm ghost" id="btnResetPelicanPrompt" title="恢复为默认动画提示词">↺ 恢复默认</button>
+        </div>
         <div style="padding:12px 14px;">
+          <div id="svgReducedMotionBanner" class="svg-notice-bar" style="display:none;">
+            <span>⚠ 检测到你的系统/浏览器开启了「减少动态效果（prefers-reduced-motion）」，部分带媒体查询的 CSS 动画 SVG 可能会被自动暂停。</span>
+          </div>
           <div id="blindModeBanner" class="blind-banner" style="display:none;">
             <span>🙈 <b>盲测模式已开启</b>：已隐藏厂商名称与模型信息并随机洗牌，先凭肉眼找出画得最好 / 疑似降智的作品，再点击揭晓答案！</span>
             <button class="btn sm primary" id="btnRevealBlind">👀 揭晓厂商</button>
@@ -1014,16 +1083,79 @@
       else $("proxyBadge").textContent = state.systemProxy ? `代理: ${state.systemProxy}` : "代理: 直连";
     }
 
+    const STATIC_PELICAN_PROMPT = "Generate an SVG of a pelican riding a bicycle";
+    const ANIM_PELICAN_PROMPT = 'Generate an animated SVG of a pelican riding a bicycle with explicit viewBox="0 0 600 450". Spin both wheels around their hub centers, rotate the pedals/crankset, add subtle pelican bobbing/wing motion, and scroll clouds or road dashes with repeatCount="indefinite" or CSS infinite @keyframes. Use ONLY declarative SMIL (<animate>, <animateTransform>) or CSS @keyframes inside <style>. Do NOT use <script>, external links, or foreignObject. Output ONLY raw <svg>...</svg> code.';
+    const DEFAULT_PELICAN_PROMPT = ANIM_PELICAN_PROMPT;
+    const PELICAN_PROMPT_KEY = "cc_benchmark_pelican_prompt_v2";
+    const SVG_ALLOW_SCRIPT_KEY = "cc_benchmark_svg_allow_script";
+
     const PRESETS = {
-      fast:         { probe_id: "speed_fast",       effort: "low", rounds: 1, concurrency: 5 },
-      checkup:      { probe_id: "fingerprint_std",  effort: "low", rounds: 1, concurrency: 4 },
-      modeltrace:   { probe_id: "modeltrace_v6",    effort: "low", rounds: 3, concurrency: 4 },
-      pelican:      { probe_id: "pelican_svg",      effort: "low", rounds: 1, concurrency: 4 },
-      pelican_anim: { probe_id: "pelican_svg_anim", effort: "low", rounds: 1, concurrency: 4 },
+      fast:         { probe_id: "speed_fast",       effort: "low", rounds: 1, concurrency: 1 },
+      checkup:      { probe_id: "fingerprint_std",  effort: "low", rounds: 1, concurrency: 1 },
+      modeltrace:   { probe_id: "modeltrace_v6",    effort: "low", rounds: 3, concurrency: 1 },
+      pelican:      { probe_id: "pelican_svg",      effort: "low", rounds: 1, concurrency: 1 },
+    };
+
+    const PRESET_LABELS = {
+      fast: "⚡ 极速延迟测速",
+      checkup: "🛡 协议与防降级体检",
+      modeltrace: "🧬 ModelTrace 深度验真",
+      pelican: "🐦 鹈鹕骑车 SVG 测试",
     };
 
     function isPelicanProbe(probeId) {
       return probeId === "pelican_svg" || probeId === "pelican_svg_anim";
+    }
+
+    function getPelicanPrompt() {
+      const v = $("inpPelicanPrompt")?.value?.trim();
+      return v || DEFAULT_PELICAN_PROMPT;
+    }
+
+    function restorePelicanPrompt() {
+      const el = $("inpPelicanPrompt");
+      if (!el) return;
+      try {
+        const saved = localStorage.getItem(PELICAN_PROMPT_KEY);
+        el.value = saved && saved.trim() ? saved : DEFAULT_PELICAN_PROMPT;
+      } catch {
+        el.value = DEFAULT_PELICAN_PROMPT;
+      }
+    }
+
+    function savePelicanPrompt() {
+      try {
+        localStorage.setItem(PELICAN_PROMPT_KEY, getPelicanPrompt());
+      } catch {}
+      syncPelicanPresetChips();
+    }
+
+    function syncPelicanPresetChips() {
+      const cur = getPelicanPrompt();
+      document.querySelectorAll("#pelicanPromptPresets .fchip").forEach(btn => {
+        const target = btn.dataset.promptPreset === "anim" ? ANIM_PELICAN_PROMPT : STATIC_PELICAN_PROMPT;
+        btn.classList.toggle("active", cur === target);
+      });
+    }
+
+    function restoreSvgAllowScript() {
+      try {
+        state.svgAllowScript = localStorage.getItem(SVG_ALLOW_SCRIPT_KEY) === "1";
+      } catch {
+        state.svgAllowScript = false;
+      }
+      syncSvgSandboxUi();
+    }
+
+    function syncSvgSandboxUi() {
+      const chk = $("chkSvgAllowScript");
+      const lbl = $("lblSvgAllowScript");
+      if (chk) chk.checked = Boolean(state.svgAllowScript);
+      if (lbl) lbl.classList.toggle("on", Boolean(state.svgAllowScript));
+    }
+
+    function isPromptAskingAnimation(promptText) {
+      return /\b(?:animat\w*|motion|spin(?:ning)?|rotat\w*|loop\w*|keyframes|smil)\b|动态|动画|转动|旋转/i.test(String(promptText || ""));
     }
 
     const state = {
@@ -1053,6 +1185,8 @@
       diffB: "",
       drawerProviderId: null,
       running: false,
+      runningPreset: "",
+      runningLabel: "",
       batchStartAt: 0,
       batchTotal: 0,
       batchDone: 0,
@@ -1065,6 +1199,7 @@
       mtResults: {},
       svgBg: "light",
       svgSort: "score",
+      svgAllowScript: false,
       svgBlind: false,
       svgBlindOrder: [],
       svgModalPid: null,
@@ -1141,6 +1276,88 @@
       return { rawSvg, safeSvg: safe, dataUri, hadScript };
     }
 
+    function buildSvgSandboxSrcdoc(rawSvg) {
+      // Strip foreignObject and external/javascript hrefs even inside sandboxed iframe
+      let safe = String(rawSvg || "")
+        .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, "")
+        .replace(/\b(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|data:(?!image\/))[^"]*"|'\s*(?:javascript:|https?:|data:(?!image\/))[^']*')/gi, "");
+      if (!/\bxmlns\s*=/i.test(safe.slice(0, 300))) {
+        safe = safe.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      if (/\bxlink:/i.test(safe) && !/\bxmlns:xlink\s*=/i.test(safe.slice(0, 400))) {
+        safe = safe.replace(/<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+      }
+      const openTagMatch = safe.match(/<svg\b[^>]*>/i);
+      if (openTagMatch && !/\bviewBox\s*=/i.test(openTagMatch[0])) {
+        const wm = openTagMatch[0].match(/\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
+        const hm = openTagMatch[0].match(/\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
+        if (wm && hm && Number(wm[1]) > 0 && Number(hm[1]) > 0) {
+          safe = safe.replace(/<svg\b/i, `<svg viewBox="0 0 ${wm[1]} ${hm[1]}"`);
+        }
+      }
+      return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;display:grid;place-items:center;background:transparent;}svg{max-width:100%;max-height:100%;width:100%;height:100%;display:block;}</style></head><body>${safe}</body></html>`;
+    }
+
+    function renderSvgVisualHtml(ext, altText, interactive = false) {
+      if (!ext) return "";
+      if (state.svgAllowScript) {
+        const srcdoc = buildSvgSandboxSrcdoc(ext.rawSvg);
+        const pe = interactive ? "" : "pointer-events:none;";
+        return `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${esc(altText)}" style="width:100%;height:100%;border:0;display:block;background:transparent;${pe}" srcdoc="${esc(srcdoc)}"></iframe>`;
+      }
+      return `<img src="${ext.dataUri}" alt="${esc(altText)}" />`;
+    }
+
+    const SVG_BREAKDOWN_LABELS = {
+      base: "基础",
+      primitives: "图元",
+      curves: "曲线",
+      groups: "分组",
+      diversity: "多样",
+      colors: "配色",
+      gradients: "渐变",
+      wheels: "圆轮",
+      size: "体量",
+      animation: "动画",
+    };
+
+    function formatSvgScoreBreakdown(meta) {
+      const bd = meta?.score_breakdown;
+      if (!bd || typeof bd !== "object" || !Object.keys(bd).length) return "";
+      return Object.entries(bd)
+        .filter(([, v]) => typeof v === "number")
+        .map(([k, v]) => `${SVG_BREAKDOWN_LABELS[k] || k}${v}`)
+        .join(" · ");
+    }
+
+    function getSvgScoreTooltip(meta) {
+      const bd = formatSvgScoreBreakdown(meta);
+      const base = "结构复杂度分（非视觉画质打分，仅衡量图元/曲线/分组/配色/渐变/体量等代码维度，采用对数梯度避免全员100）";
+      return bd ? `${base}\n拆解: ${bd}` : base;
+    }
+
+    function getSvgAnimBadgesHtml(meta, ext, promptHint = "") {
+      if (!meta) return "";
+      const parts = [];
+      if (meta.has_animation) {
+        parts.push(` · 🎬${meta.anim_count}动画`);
+      } else if (meta.animation_none_only) {
+        parts.push(` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="存在 @keyframes 但 CSS 设了 animation: none，不会播放">⚠animation:none</span>`);
+      } else if ((meta.css_keyframes || 0) > 0 && (meta.bound_css_anims || 0) === 0) {
+        parts.push(` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="定义了 @keyframes 但未通过 animation 属性绑定到任何元素，因此不会动">⚠keyframes未绑定</span>`);
+      }
+      if (meta.has_script || ext?.hadScript) {
+        parts.push(
+          state.svgAllowScript
+            ? ` <span class="pill green" style="font-size:10px;padding:1px 5px;" title="已在无同源权限、禁外链的 sandbox iframe 中允许脚本动画">⚡沙箱JS播放</span>`
+            : ` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="默认 <img> 模式会剥离 <script> 防 XSS；如需播放 JS 动画，请开启右上角「⚡ 沙箱播放 JS」">⚠含脚本已剥离</span>`
+        );
+      } else if (!meta.has_animation && !meta.animation_none_only && !((meta.css_keyframes || 0) > 0) && isPromptAskingAnimation(promptHint)) {
+        parts.push(` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="提示词似乎要求动画，但输出中未检测到 SMIL 或 CSS 动画">⚠未见动画</span>`);
+      }
+      return parts.join("");
+    }
+
     function getSvgMeta(r) {
       if (!r || !r.ok) return null;
       if (r.fingerprint?.svg_meta) return r.fingerprint.svg_meta;
@@ -1157,19 +1374,21 @@
             parse_error: hasOpen ? "SVG 未闭合" : "未检测到 <svg> 标签",
           };
         }
-        const smil = (extracted.rawSvg.match(/<(?:animate|animateTransform|animateMotion|set)\b/gi) || []).length;
+        const smil = (extracted.rawSvg.match(/<(?:animate|animateTransform|animateMotion)\b/gi) || []).length;
         const cssKf = (extracted.rawSvg.match(/@(?:-webkit-)?keyframes\b/gi) || []).length;
-        const hasCssAnim = /\banimation(?:-name)?\s*:/i.test(extracted.rawSvg);
+        const hasCssAnim = /\banimation(?:-name)?\s*:\s*(?!none\b|initial\b|unset\b)/i.test(extracted.rawSvg);
+        const boundCss = cssKf > 0 && hasCssAnim ? 1 : 0;
         return {
           has_svg: true, truncated: false, valid_xml: true, has_viewbox: /viewBox\s*=/i.test(extracted.rawSvg),
           primitives: (extracted.rawSvg.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length,
           paths: (extracted.rawSvg.match(/<path\b/gi) || []).length,
           curves: 0, colors: 0, gradients: 0,
-          smil_anims: smil, css_keyframes: cssKf, bound_css_anims: 0, anim_count: smil,
-          has_animation: smil > 0,
+          smil_anims: smil, css_keyframes: cssKf, bound_css_anims: boundCss, anim_count: smil + boundCss,
+          has_animation: smil > 0 || boundCss > 0,
+          animation_none_only: cssKf > 0 && !hasCssAnim && /\banimation(?:-name)?\s*:\s*none\b/i.test(extracted.rawSvg),
           has_script: extracted.hadScript,
           byte_len: extracted.rawSvg.length,
-          score: null, tier: "待后端重测", tier_class: "amber", parse_error: "缺少后端 svg_meta 评分",
+          score: null, score_breakdown: {}, tier: "待后端重测", tier_class: "amber", parse_error: "缺少后端 svg_meta 评分",
         };
       }
       return null;
@@ -1748,6 +1967,42 @@
     }
 
     // ===================== Presets & Config =====================
+    function getCurrentRunLabel() {
+      if (state.activePreset && PRESET_LABELS[state.activePreset]) {
+        return PRESET_LABELS[state.activePreset];
+      }
+      const probeId = $("selProbe")?.value || "";
+      if (probeId === "custom") return "自定义 Prompt 测试";
+      const probeObj = state.probes.find(x => x.id === probeId);
+      return probeObj?.name || "测试";
+    }
+
+    function updateScenarioCardsUi() {
+      const progressTxt = state.batchTotal ? `${state.batchDone}/${state.batchTotal}` : "";
+      document.querySelectorAll(".sc-card").forEach(card => {
+        const key = card.dataset.preset;
+        const isActive = state.activePreset === key;
+        const isRunning = state.running && state.runningPreset === key;
+        const isDimmed = state.running && state.runningPreset !== key;
+        card.classList.toggle("active", !state.running && isActive);
+        card.classList.toggle("running", isRunning);
+        card.classList.toggle("dimmed", isDimmed);
+        const badge = card.querySelector("[data-sc-badge]");
+        if (badge) {
+          badge.innerHTML = isRunning
+            ? `<span class="spinner" style="width:10px;height:10px;border-width:1.5px;border-color:rgba(128,128,128,0.3);border-top-color:currentColor;"></span> 测试中 ${esc(progressTxt)}`
+            : "✓ 当前已选";
+        }
+        const btn = card.querySelector(".sc-run-btn");
+        if (btn) {
+          btn.disabled = state.running;
+          btn.textContent = isRunning ? `测试中 ${progressTxt}` : (isActive ? "▶ 开测" : "▶ 测");
+        }
+      });
+      const lbl = $("runBtnLabel");
+      if (lbl) lbl.textContent = state.running ? `正在运行「${state.runningLabel}」` : `运行「${getCurrentRunLabel()}」`;
+    }
+
     function applyPreset(name) {
       const p = PRESETS[name];
       if (!p) return;
@@ -1756,14 +2011,16 @@
       $("selEffort").value = p.effort;
       $("selRounds").value = String(p.rounds);
       $("selConcurrency").value = String(p.concurrency);
-
-      document.querySelectorAll(".sc-card").forEach(c => c.classList.toggle("active", c.dataset.preset === name));
-      document.querySelectorAll(".sc-run-btn").forEach(b => b.classList.toggle("primary", b.dataset.preset === name));
       updateConfigSummary();
     }
 
     function updateConfigSummary() {
       const probeId = $("selProbe").value;
+      // Sync preset highlight when user picks a probe manually from Advanced settings
+      if (!state.activePreset || PRESETS[state.activePreset]?.probe_id !== probeId) {
+        const matched = Object.entries(PRESETS).find(([, cfg]) => cfg.probe_id === probeId);
+        state.activePreset = matched ? matched[0] : "";
+      }
       $("customPromptBox").style.display = probeId === "custom" ? "block" : "none";
       const probeObj = state.probes.find(x => x.id === probeId);
       $("probeDescText").textContent = probeId === "custom" ? "自定义 Prompt 模式" : (probeObj?.description || "");
@@ -1771,6 +2028,7 @@
       const rounds = $("selRounds").value;
       const conc = $("selConcurrency").value;
       $("cfgSummaryPill").textContent = `推理:${effort} · ${rounds}轮 · 并发${conc === "99" ? "全" : conc}`;
+      updateScenarioCardsUi();
     }
 
     function getModelForProvider(p) {
@@ -1835,7 +2093,7 @@
       } catch (err) {
         $("dbBadge").className = "pill red";
         $("dbBadge").textContent = "未连接本地服务";
-        $("providerTableBody").innerHTML = `<tr><td colspan="9" class="empty-state" style="color:var(--red);">读取 cc-switch 配置失败: ${esc(err.message)}<br><span style="color:var(--text-dim);font-size:12px;">请双击 <b>start.bat</b> 启动本地后端后刷新此页</span></td></tr>`;
+        $("providerTableBody").innerHTML = `<tr><td colspan="9" class="empty-state" style="color:var(--red);">读取 cc-switch 配置失败: ${esc(err.message)}<br><span style="color:var(--text-dim);font-size:12px;">后端服务未运行或已退出，请重新打开 <b>ccswitch-sniffer.exe</b> 或双击 <b>start.bat</b> 后刷新此页</span></td></tr>`;
       }
     }
 
@@ -2037,10 +2295,11 @@
       renderStreams();
       if (isPelicanProbe($("selProbe").value)) renderSvgGallery();
 
+      const probeId = $("selProbe").value;
       const body = {
         app, provider_id: pid,
-        probe_id: $("selProbe").value,
-        prompt: $("inpCustomPrompt").value,
+        probe_id: probeId,
+        prompt: probeId === "pelican_svg" ? getPelicanPrompt() : $("inpCustomPrompt").value,
         model: getModelForProvider(provider),
         reasoning_effort: $("selEffort").value,
         proxy_mode: $("selProxy").value,
@@ -2182,9 +2441,14 @@
         updateHistoryBanner();
       }
       state.running = true;
+      state.runningPreset = state.activePreset || "";
+      state.runningLabel = getCurrentRunLabel();
       state.batchStartAt = performance.now();
       state.batchTotal = providerIds.length;
       state.batchDone = 0;
+
+      const concurrency = Math.max(1, Number($("selConcurrency").value || 1));
+      const rounds = Math.max(1, Number($("selRounds").value || 1));
 
       $("btnRunAll").disabled = true;
       $("btnStop").style.display = "inline-flex";
@@ -2192,10 +2456,8 @@
       if ($("btnProgressToGallery")) {
         $("btnProgressToGallery").style.display = isPelicanProbe($("selProbe").value) ? "inline-flex" : "none";
       }
+      showToast(`已开始「${state.runningLabel}」（${providerIds.length} 家 · ${rounds} 轮 · 并发 ${concurrency === 99 ? "全" : concurrency}）`, "info", 2600);
       updateProgressBanner();
-
-      const concurrency = Math.max(1, Number($("selConcurrency").value || 5));
-      const rounds = Math.max(1, Number($("selRounds").value || 1));
       const queue = [...providerIds];
       queue.forEach(id => { state.liveState[id] = { status: "queued", stage: "排队中" }; });
       startLiveTicker();
@@ -2212,21 +2474,30 @@
 
       await Promise.all(workers);
       state.running = false;
+      const finishedLabel = state.runningLabel;
+      state.runningPreset = "";
+      state.runningLabel = "";
       $("btnRunAll").disabled = false;
       $("btnStop").style.display = "none";
       $("progressBanner").classList.remove("show");
+      updateScenarioCardsUi();
       saveStateToStorage(true);
+      if (finishedLabel) showToast(`「${finishedLabel}」已完成`, "success", 2400);
       renderAll();
     }
 
     function updateProgressBanner() {
       const pct = state.batchTotal ? Math.round((state.batchDone / state.batchTotal) * 100) : 0;
       $("progressFill").style.width = `${pct}%`;
-      $("progressLabel").innerHTML = `测速进行中：已完成 <b>${state.batchDone} / ${state.batchTotal}</b>（${pct}%）`;
+      const nameTxt = state.runningLabel ? `「${esc(state.runningLabel)}」` : "测速";
+      $("progressLabel").innerHTML = `正在运行 ${nameTxt}：已完成 <b>${state.batchDone} / ${state.batchTotal}</b>（${pct}%）`;
+      updateScenarioCardsUi();
     }
 
     function stopAll() {
       state.running = false;
+      state.runningPreset = "";
+      state.runningLabel = "";
       state.abortControllers.forEach(c => { try { c.abort(); } catch {} });
       state.abortControllers = [];
       state.providerControllers = {};
@@ -2236,6 +2507,7 @@
       $("btnRunAll").disabled = false;
       $("btnStop").style.display = "none";
       $("progressBanner").classList.remove("show");
+      updateScenarioCardsUi();
       saveStateToStorage(false);
       renderAll();
     }
@@ -2815,6 +3087,10 @@
       if (countPill) {
         countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "") + (hasStaticSvg && hasAnimSvg ? " · 混含静态与动态" : "");
       }
+      if ($("svgReducedMotionBanner")) {
+        const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        $("svgReducedMotionBanner").style.display = reduced ? "flex" : "none";
+      }
       if ($("blindModeBanner")) $("blindModeBanner").style.display = state.svgBlind ? "flex" : "none";
       if ($("btnToggleBlind")) {
         $("btnToggleBlind").classList.toggle("primary", state.svgBlind);
@@ -2858,20 +3134,16 @@
           stageHtml = `<div class="svg-stage ${bgCls}"><div class="svg-stage-err">❌ 生成失败<div style="margin-top:4px;font-size:11px;color:var(--text-dim);word-break:break-word;">${esc((r.error || "").slice(0, 160))}</div></div></div>`;
           footHtml = `<div class="svg-meta-row"><span>耗时 ${fmtMs(r.total_ms)}</span><span style="display:flex;gap:4px;"><button class="btn sm btn-svg-detail" data-pid="${esc(p.id)}">详情</button><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">▶ 重测</button></span></div>`;
         } else if (ext && meta) {
+          const scoreTip = getSvgScoreTooltip(meta);
           rightPill = meta.score !== null
-            ? `<span class="pill ${meta.tier_class}">${meta.score}分 · ${esc(meta.tier)}</span>`
+            ? `<span class="pill ${meta.tier_class}" title="${esc(scoreTip)}">${meta.score}分 · ${esc(meta.tier)}</span>`
             : `<span class="pill ${meta.tier_class}">${esc(meta.tier)}</span>`;
-          stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" data-pid="${esc(p.id)}" title="点击放大并与基准并排对比"><img src="${ext.dataUri}" alt="${esc(titleText)} 鹈鹕骑车 SVG" /></div>`;
+          stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" data-pid="${esc(p.id)}" title="${state.svgAllowScript ? "已启用沙箱播放，点击放大并可交互预览" : "点击放大并与基准并排对比"}">${renderSvgVisualHtml(ext, `${titleText} 鹈鹕骑车 SVG`, false)}</div>`;
           const m = r.metrics;
-          const animTag = meta.has_animation
-            ? ` · 🎬${meta.anim_count}动画`
-            : (r.probe_id === "pelican_svg_anim" ? " · 静态" : "");
-          const scriptWarn = (meta.has_script || ext.hadScript)
-            ? ` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="画廊为防 XSS 会剥离 <script>，JS 动画不会播放">⚠含脚本已剥离</span>`
-            : "";
+          const animBadges = getSvgAnimBadgesHtml(meta, ext, getPelicanPrompt());
           footHtml = `
             <div class="svg-meta-row mono">
-              <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}${animTag}${scriptWarn}</span>
+              <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}${animBadges}</span>
               <span>${(meta.byte_len / 1024).toFixed(1)} KB</span>
             </div>
             <div class="svg-meta-row">
@@ -2908,8 +3180,7 @@
       grid.querySelectorAll(".btn-svg-dl").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); downloadSvgForProvider(el.dataset.pid); }));
       grid.querySelectorAll(".btn-svg-retest").forEach(el => el.addEventListener("click", (e) => {
         e.stopPropagation();
-        const prevProbe = state.results[el.dataset.pid]?.probe_id;
-        applyPreset(prevProbe === "pelican_svg_anim" ? "pelican_anim" : "pelican");
+        applyPreset("pelican");
         testProvider(el.dataset.pid, 1, false);
       }));
       grid.querySelectorAll(".btn-svg-detail").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); openDrawer(el.dataset.pid); }));
@@ -2976,18 +3247,21 @@
         if (!res || !x || !mt) return "";
         const m = res.metrics;
         const name = state.svgBlind ? tag : `${res.provider_name} (${res.returned_model || res.requested_model})`;
+        const bdText = formatSvgScoreBreakdown(mt);
+        const animBadges = getSvgAnimBadgesHtml(mt, x, getPelicanPrompt());
         return `<div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
             <strong style="font-size:13px;">${esc(name)}</strong>
-            <span class="pill ${mt.tier_class}">${mt.score}分 · ${esc(mt.tier)}</span>
+            <span class="pill ${mt.tier_class}" title="${esc(getSvgScoreTooltip(mt))}">${mt.score !== null ? `${mt.score}分 · ` : ""}${esc(mt.tier)}</span>
           </div>
           <div class="svg-stage ${bgCls}" style="border:1px solid var(--border);border-radius:10px;cursor:default;aspect-ratio:4/3;">
-            <img src="${x.dataUri}" alt="${esc(name)}" />
+            ${renderSvgVisualHtml(x, name, true)}
           </div>
           <div class="mono" style="font-size:11.5px;color:var(--text-dim);margin-top:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-            <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}${(mt.has_script || x.hadScript) ? " · ⚠含脚本已剥离" : ""}</span>
+            <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}${animBadges}</span>
             <span>首字 ${fmtMs(m.ttft_ms)} · 总 ${fmtMs(m.total_ms)} · ${fmtTps(m.output_tps)}</span>
           </div>
+          ${bdText ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">复杂度拆解（非画质分）: ${esc(bdText)}</div>` : ""}
         </div>`;
       };
 
@@ -3327,7 +3601,7 @@
               </span>
             </div>
             <div class="svg-stage ${state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light")}" id="drawerSvgStage" style="border:1px solid var(--border);border-radius:9px;">
-              <img src="${drawerSvg.dataUri}" alt="SVG 预览" />
+              ${renderSvgVisualHtml(drawerSvg, "SVG 预览", true)}
             </div>
           </div>` : "";
         $("drawerBody").innerHTML = `
@@ -3545,11 +3819,15 @@
 
     // ===================== Wiring =====================
     document.querySelectorAll(".sc-card").forEach(card => {
-      card.addEventListener("click", () => applyPreset(card.dataset.preset));
+      card.addEventListener("click", () => {
+        if (state.running) return;
+        applyPreset(card.dataset.preset);
+      });
     });
     document.querySelectorAll(".sc-run-btn").forEach(btn => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (state.running) return;
         applyPreset(btn.dataset.preset);
         if (btn.dataset.preset === "pelican") switchTab("svg");
         runBatch([...state.selectedIds]);
@@ -3582,9 +3860,27 @@
       applyPreset("pelican");
       runBatch([...state.selectedIds]);
     });
-    $("btnRunPelicanAnimFromGallery").addEventListener("click", () => {
-      applyPreset("pelican_anim");
-      runBatch([...state.selectedIds]);
+    $("inpPelicanPrompt").addEventListener("input", savePelicanPrompt);
+    document.querySelectorAll("#pelicanPromptPresets .fchip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const isAnim = btn.dataset.promptPreset === "anim";
+        $("inpPelicanPrompt").value = isAnim ? ANIM_PELICAN_PROMPT : STATIC_PELICAN_PROMPT;
+        savePelicanPrompt();
+        showToast(isAnim ? "已填入纯 SMIL/CSS 动画提示词（兼容 <img> 直接播放）" : "已填入经典静态提示词", "info", 2200);
+      });
+    });
+    $("chkSvgAllowScript").addEventListener("change", (e) => {
+      state.svgAllowScript = Boolean(e.target.checked);
+      try { localStorage.setItem(SVG_ALLOW_SCRIPT_KEY, state.svgAllowScript ? "1" : "0"); } catch {}
+      syncSvgSandboxUi();
+      renderSvgGallery();
+      if (state.svgModalPid) renderSvgModal();
+      showToast(state.svgAllowScript ? "已开启 sandbox iframe JS 播放（无同源权限、禁外链）" : "已切回安全 <img> 预览（剥离 <script>）", state.svgAllowScript ? "warn" : "info", 2600);
+    });
+    $("btnResetPelicanPrompt").addEventListener("click", () => {
+      $("inpPelicanPrompt").value = DEFAULT_PELICAN_PROMPT;
+      savePelicanPrompt();
+      showToast("已恢复默认提示词", "info", 1800);
     });
     $("btnProgressToGallery").addEventListener("click", () => switchTab("svg"));
     $("btnBackToCurrent").addEventListener("click", () => {
@@ -3832,6 +4128,9 @@
     // Boot
     startLifecycleHeartbeat();
     restoreNetConfig();
+    restorePelicanPrompt();
+    syncPelicanPresetChips();
+    restoreSvgAllowScript();
     restoreStateFromStorage();
     loadProviders();
     loadCustomBank();

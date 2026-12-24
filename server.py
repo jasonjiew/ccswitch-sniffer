@@ -12,6 +12,7 @@ import codecs
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import re
@@ -143,44 +144,14 @@ PROBES: dict[str, dict[str, Any]] = {
     },
     "pelican_svg": {
         "id": "pelican_svg",
-        "name": "🐦 鹈鹕骑车 SVG 盲测 (防降智)",
-        "description": "经典 Simon Willison「鹈鹕骑自行车」SVG 绘图盲测：检验空间几何构图、细节丰富度与指令遵循，自动渲染横向对比画廊并做 SVG 结构评分，一眼看穿是否降智。",
+        "name": "🐦 鹈鹕骑车 SVG 测试 (防降智)",
+        "description": "经典 Simon Willison「鹈鹕骑自行车」SVG 测试：默认使用纯 SMIL/CSS 动画提示词，支持切换静态预设或自定义修改（含可选 JS 沙箱播放），并做对数梯度复杂度评分。",
         "instructions": (
             "You are an expert vector illustrator and SVG engineer. "
             "Output ONLY a single, complete, self-contained, valid <svg ...>...</svg> markup with an explicit viewBox. "
-            "Do not wrap in markdown code fences or add any explanation before or after the SVG."
+            "Do NOT use <script>, external links, or foreignObject."
         ),
-        "prompt": (
-            'Generate a detailed, well-composed SVG illustration of a pelican riding a bicycle. '
-            'Use viewBox="0 0 600 450". Include clear, recognizable anatomy for both the pelican '
-            '(long beak with throat pouch, eye, head, neck, body, wings, webbed feet on the pedals) '
-            'and the bicycle (two spoked wheels with tires, diamond frame, handlebars, seat, crankset/chain, pedals). '
-            'Use clean colors, subtle shading or gradients, and simple ground/sky context. '
-            'Output ONLY raw <svg>...</svg> code.'
-        ),
-    },
-    "pelican_svg_anim": {
-        "id": "pelican_svg_anim",
-        "name": "🎬 鹈鹕骑车动态 SVG 盲测 (SMIL/CSS动画)",
-        "description": "在经典「鹈鹕骑自行车」基础上要求纯矢量循环动画（仅用 SMIL <animateTransform>/<animate> 或 CSS @keyframes，禁止 <script>），检验动画坐标与空间运动理解，画廊内可直接播放。",
-        "instructions": (
-            "You are an expert vector illustrator and SVG motion engineer. "
-            "Output ONLY a single, complete, self-contained, valid <svg ...>...</svg> markup with an explicit viewBox. "
-            "Use ONLY pure SMIL animations (<animate>, <animateTransform>, <animateMotion>) or CSS @keyframes inside <style>. "
-            "Do NOT use <script>, JavaScript, external links, or foreignObject. "
-            "Do not wrap in markdown code fences or add any explanation before or after the SVG."
-        ),
-        "prompt": (
-            'Generate a detailed, well-composed, smoothly animated SVG illustration of a pelican riding a bicycle. '
-            'Use viewBox="0 0 600 450". Include clear, recognizable anatomy for both the pelican '
-            '(long beak with throat pouch, eye, head, neck, body, wings, webbed feet on the pedals) '
-            'and the bicycle (two spoked wheels with tires, diamond frame, handlebars, seat, crankset/chain, pedals), '
-            'plus clean colors, subtle shading or gradients, and simple ground/sky/cloud context. '
-            'Animate it continuously with repeatCount="indefinite" or CSS infinite keyframes: '
-            'spin both wheels around their exact hub centers, rotate the crankset/pedals, add subtle bobbing/wing motion for the pelican, '
-            'and scroll background clouds or road dashes. '
-            'Use ONLY declarative SMIL or CSS @keyframes (NO <script>). Output ONLY raw <svg>...</svg> code.'
-        ),
+        "prompt": 'Generate an animated SVG of a pelican riding a bicycle with explicit viewBox="0 0 600 450". Spin both wheels around their hub centers, rotate the pedals/crankset, add subtle pelican bobbing/wing motion, and scroll clouds or road dashes with repeatCount="indefinite" or CSS infinite @keyframes. Use ONLY declarative SMIL (<animate>, <animateTransform>) or CSS @keyframes inside <style>. Do NOT use <script>, external links, or foreignObject. Output ONLY raw <svg>...</svg> code.',
     },
 }
 
@@ -1450,6 +1421,7 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
             "has_script": has_script_raw,
             "byte_len": 0,
             "score": 5 if has_open else 0,
+            "score_breakdown": {},
             "tier": "F 截断/残缺" if has_open else "F 无有效SVG",
             "tier_class": "red",
             "parse_error": err_msg,
@@ -1586,76 +1558,71 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
     has_animation = bool(smil_anims > 0 or bound_css_anims > 0)
     primitive_types = len(primitive_kinds)
 
+    score_breakdown: dict[str, int] = {}
     if not valid_xml:
         score = min(25, 10 + min(15, primitives))
         tier = "F XML语法错误"
         tier_class = "red"
     else:
-        score = 20  # complete valid SVG
-        if has_viewbox:
-            score += 8
+        def _log_pts(val: float, cap: float, max_pts: int) -> int:
+            if val <= 0:
+                return 0
+            return int(round(max_pts * min(1.0, math.log1p(val) / math.log1p(cap))))
+
+        base_pts = 8 + (2 if has_viewbox else 0)
         # Down-weight uniform line spam (e.g. 50 vertical lines) unless accompanied by diverse shapes or curves.
         non_line_prims = max(0, primitives - lines_count)
         counted_prims = non_line_prims + min(lines_count, max(4, non_line_prims * 2))
-        eff_prims = counted_prims + min(24, curves // 2)
-        if eff_prims >= 44:
-            score += 28
-        elif eff_prims >= 30:
-            score += 24
-        elif eff_prims >= 20:
-            score += 19
-        elif eff_prims >= 12:
-            score += 13
-        elif eff_prims >= 6:
-            score += 7
-        else:
-            score += eff_prims
-
-        if curves >= 25:
-            score += 22
-        elif curves >= 15:
-            score += 18
-        elif curves >= 8:
-            score += 13
-        elif curves >= 3:
-            score += 7
-        elif paths >= 2:
-            score += 3
-
-        color_pts = min(10, int(round(len(colors) * 1.5)))
+        prim_pts = _log_pts(counted_prims, 180.0, 28)
+        curve_pts = _log_pts(curves, 250.0, 22)
+        group_pts = _log_pts(groups, 18.0, 8)
+        type_pts = min(5, max(0, primitive_types - 1))
+        color_pts = _log_pts(len(colors), 24.0, 10)
         if primitive_types <= 1 and curves == 0:
             color_pts = min(color_pts, 4)
-        score += color_pts
-        if gradients >= 1:
-            score += 4
-        if groups >= 2:
-            score += 4
-        if circles >= 2:
-            score += 4
+        grad_pts = _log_pts(gradients, 6.0, 5)
+        wheel_pts = 2 if circles >= 2 else 0
+        compact_bytes = len(re.sub(r"\s+", " ", svg_no_comments).strip().encode("utf-8"))
+        size_pts = _log_pts(compact_bytes / 200.0, 120.0, 10)
+
+        score_breakdown = {
+            "base": base_pts,
+            "primitives": prim_pts,
+            "curves": curve_pts,
+            "groups": group_pts,
+            "diversity": type_pts,
+            "colors": color_pts,
+            "gradients": grad_pts,
+            "wheels": wheel_pts,
+            "size": size_pts,
+        }
+        score = sum(score_breakdown.values())
         # Cap low-diversity primitive dumps (no curves, single primitive type)
         if primitive_types <= 1 and curves == 0 and groups < 2:
-            score = min(score, 45)
+            score = min(score, 42)
         score = max(0, min(100, int(score)))
 
         if require_animation:
             if has_animation:
-                score = min(100, score + min(10, 4 + anim_count * 2))
+                anim_bonus = min(6, 2 + anim_count)
+                score_breakdown["animation"] = anim_bonus
+                score = min(100, score + anim_bonus)
             else:
                 score = min(score, 65)
 
         if require_animation and not has_animation:
-            if score >= 50:
+            if score >= 45:
                 tier, tier_class = "B 静态无动画", "amber"
             else:
-                tier, tier_class = "C 简陋·无动画", "red"
+                tier, tier_class = "C 极简·无动画", "red"
         elif score >= 85:
-            tier, tier_class = "S 精细", "green"
-        elif score >= 70:
-            tier, tier_class = "A 良好", "accent"
-        elif score >= 50:
-            tier, tier_class = "B 一般", "amber"
+            tier, tier_class = "S 高复杂", "green"
+        elif score >= 68:
+            tier, tier_class = "A 较丰富", "accent"
+        elif score >= 45:
+            tier, tier_class = "B 基础", "amber"
         else:
-            tier, tier_class = "C 简陋·疑似降智", "red"
+            tier, tier_class = "C 极简·疑似降智", "red"
 
     return {
         "has_svg": True,
@@ -1681,6 +1648,7 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
         "has_script": has_script,
         "byte_len": len(svg_str.encode("utf-8")),
         "score": score,
+        "score_breakdown": score_breakdown,
         "tier": tier,
         "tier_class": tier_class,
         "parse_error": parse_error[:180],
@@ -1855,8 +1823,8 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
             "detail": f"{meta['curves']}曲线 / {meta['colors']}色" + (f" / {meta['gradients']}渐变" if meta["gradients"] else ""),
         })
         checks.append({
-            "name": "SVG 结构评分",
-            "passed": meta["score"] >= 60,
+            "name": "SVG 复杂度分",
+            "passed": meta["score"] >= 55,
             "detail": f"{meta['score']}分 · {meta['tier']}",
         })
         if req_anim:
@@ -1878,7 +1846,7 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
             checks.append({
                 "name": "无 <script> 脚本",
                 "passed": not meta["has_script"],
-                "detail": "检测到 <script>（画廊已安全剥离）" if meta["has_script"] else "安全",
+                "detail": "检测到 <script>（默认剥离，可在画廊开启沙箱播放）" if meta["has_script"] else "安全",
             })
     return checks
 
@@ -2066,7 +2034,8 @@ def run_provider_benchmark(
     elif probe_id in PROBES:
         probe = PROBES[probe_id]
         instructions = probe["instructions"]
-        prompt = probe["prompt"]
+        custom_prompt = (req_cfg.get("prompt") or "").strip()
+        prompt = custom_prompt if (probe_id == "pelican_svg" and custom_prompt) else probe["prompt"]
     else:
         instructions = "You are a concise, precise assistant."
         prompt = (req_cfg.get("prompt") or "").strip() or PROBES["fingerprint_std"]["prompt"]
@@ -3221,6 +3190,9 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
+        if (path in ("/", "/index.html") or path.startswith("/api/") or path.startswith("/modeltrace/")) and hasattr(self.server, "extend_startup_watchdog"):
+            self.server.extend_startup_watchdog(60.0)
+
         if path in ("/", "/index.html"):
             if not INDEX_HTML.exists():
                 self.send_json({"error": "index.html not found"}, status=404)
@@ -3579,6 +3551,7 @@ class BenchmarkHTTPServer(ThreadingHTTPServer):
         self.had_client = False
         self._idle_timer: threading.Timer | None = None
         self._startup_timer: threading.Timer | None = None
+        self._startup_deadline: float = 0.0
         super().__init__(server_address, RequestHandlerClass)
 
     def _cancel_timers_locked(self) -> None:
@@ -3588,6 +3561,7 @@ class BenchmarkHTTPServer(ThreadingHTTPServer):
         if self._startup_timer is not None:
             self._startup_timer.cancel()
             self._startup_timer = None
+            self._startup_deadline = 0.0
 
     def cancel_timers(self) -> None:
         with self._lifecycle_lock:
@@ -3624,16 +3598,23 @@ class BenchmarkHTTPServer(ThreadingHTTPServer):
         if should_stop:
             self.request_shutdown("all app windows closed")
 
-    def start_startup_watchdog(self, timeout: float = 30.0) -> None:
+    def start_startup_watchdog(self, timeout: float = 90.0) -> None:
         with self._lifecycle_lock:
             if not self.auto_shutdown or self.had_client or self.shutdown_event.is_set():
                 return
+            new_deadline = time.monotonic() + timeout
+            if self._startup_timer is not None and new_deadline <= self._startup_deadline:
+                return
             if self._startup_timer is not None:
                 self._startup_timer.cancel()
+            self._startup_deadline = new_deadline
             t = threading.Timer(timeout, self._shutdown_if_never_connected)
             t.daemon = True
             self._startup_timer = t
             t.start()
+
+    def extend_startup_watchdog(self, timeout: float = 60.0) -> None:
+        self.start_startup_watchdog(timeout=timeout)
 
     def _shutdown_if_never_connected(self) -> None:
         should_stop = False
@@ -3664,7 +3645,7 @@ def launch_standalone_window(url: str, server: BenchmarkHTTPServer | None = None
     if not browser:
         webbrowser.open(url)
         if server is not None:
-            server.start_startup_watchdog(timeout=30.0)
+            server.start_startup_watchdog(timeout=90.0)
         return False
 
     profile_dir = DATA_DIR / "app-profile"
@@ -3694,7 +3675,7 @@ def launch_standalone_window(url: str, server: BenchmarkHTTPServer | None = None
                     server.request_shutdown("browser process exited")
             else:
                 # Browser handed off to an existing process or exited early; rely on page lifecycle + watchdog.
-                server.start_startup_watchdog(timeout=20.0)
+                server.start_startup_watchdog(timeout=60.0)
 
         threading.Thread(target=_watch_window, daemon=True).start()
     return True
@@ -3765,7 +3746,7 @@ def main() -> None:
     print(f"============================================================")
 
     if app_mode:
-        server.start_startup_watchdog(timeout=30.0)
+        server.start_startup_watchdog(timeout=90.0)
         launch_timer = threading.Timer(0.35, lambda: launch_standalone_window(url, server=server))
         launch_timer.daemon = True
         launch_timer.start()

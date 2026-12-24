@@ -368,17 +368,29 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertTrue(rich_meta["has_svg"])
         self.assertTrue(rich_meta["valid_xml"])
         self.assertTrue(rich_meta["has_viewbox"])
-        self.assertGreaterEqual(rich_meta["score"], 85, rich_meta)
-        self.assertEqual(rich_meta["tier_class"], "green")
+        # Logarithmic complexity curve should avoid saturating moderate SVGs near 100
+        self.assertGreaterEqual(rich_meta["score"], 55, rich_meta)
+        self.assertLess(rich_meta["score"], 85, rich_meta)
+        self.assertEqual(sum(rich_meta["score_breakdown"].values()), rich_meta["score"])
         checks = server.evaluate_probe_checks("pelican_svg", rich_svg)
         self.assertEqual(len(checks), 6)
         self.assertTrue(all(c["passed"] for c in checks), checks)
+
+        # A much more detailed SVG should clearly outscore the baseline rich_svg
+        extra_paths = "".join(
+            f'<g id="d{i}"><path d="M{i*5} 10 C{i*5+3} 20 {i*5+7} 30 {i*5+10} 40 Q{i*5+12} 50 {i*5+15} 60" fill="#{i%15:x}{(i*3)%15:x}{(i*7)%15:x}" stroke="#{(i*5)%15:x}2233"/></g>'
+            for i in range(45)
+        )
+        detailed_svg = rich_svg.replace("</svg>", f'<defs><radialGradient id="g2"/><linearGradient id="g3"/></defs>{extra_paths}</svg>')
+        detailed_meta = server.extract_and_analyze_svg(detailed_svg)
+        self.assertGreater(detailed_meta["score"], rich_meta["score"] + 15, (rich_meta["score"], detailed_meta["score"]))
+        self.assertEqual(detailed_meta["tier_class"], "green")
 
         # Degraded / overly simplistic SVG should score low and warn
         dumb_svg = '<svg viewBox="0 0 100 100"><circle cx="25" cy="70" r="10"/><circle cx="75" cy="70" r="10"/><line x1="25" y1="70" x2="75" y2="70" stroke="black"/></svg>'
         dumb_meta = server.extract_and_analyze_svg(dumb_svg)
         self.assertTrue(dumb_meta["valid_xml"])
-        self.assertLess(dumb_meta["score"], 50, dumb_meta)
+        self.assertLess(dumb_meta["score"], 45, dumb_meta)
         self.assertIn("降智", dumb_meta["tier"])
 
         # Markdown-fenced SVG still extracts cleanly
@@ -814,19 +826,20 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertTrue(smil_meta["has_animation"], smil_meta)
         self.assertEqual(smil_meta["smil_anims"], 2)
         self.assertFalse(smil_meta["has_script"])
-        self.assertGreaterEqual(smil_meta["score"], 85, smil_meta)
+        self.assertGreater(smil_meta["score_breakdown"].get("animation", 0), 0, smil_meta)
         checks = server.evaluate_probe_checks("pelican_svg_anim", smil_svg)
         self.assertEqual(len(checks), 8, checks)
         self.assertTrue(all(c["passed"] for c in checks), checks)
 
-        # Static SVG under pelican_svg_anim is capped at 65 and flagged as static
+        # Static SVG under pelican_svg_anim is capped at 65, flagged as static, and scores below SMIL version
         static_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450">' + base_svg_inner + '</svg>'
         st_anim_meta = server.extract_and_analyze_svg(static_svg, require_animation=True)
         self.assertFalse(st_anim_meta["has_animation"])
         self.assertLessEqual(st_anim_meta["score"], 65)
         self.assertIn("无动画", st_anim_meta["tier"])
+        self.assertGreater(smil_meta["score"], st_anim_meta["score"])
         st_plain_meta = server.extract_and_analyze_svg(static_svg, require_animation=False)
-        self.assertGreater(st_plain_meta["score"], 65)
+        self.assertGreaterEqual(st_plain_meta["score"], 55)
 
         # CSS @keyframes bound vs unbound
         css_bound = '<svg viewBox="0 0 600 450"><style>@keyframes spin{to{transform:rotate(360deg)}} .w{animation:spin 1s linear infinite}</style><circle class="w" cx="100" cy="100" r="20"/></svg>'
@@ -843,27 +856,35 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         js_checks = server.evaluate_probe_checks("pelican_svg_anim", js_svg)
         self.assertTrue(any(c["name"] == "无 <script> 脚本" and not c["passed"] for c in js_checks), js_checks)
 
-        # run_provider_benchmark sends 16384 max_tokens for pelican_svg_anim on messages
+        # Unified pelican_svg probe: minimal default prompt, editable override, 16384 max_tokens on messages, no separate anim probe
+        self.assertNotIn("pelican_svg_anim", server.PROBES)
+        self.assertEqual(server.PROBES["pelican_svg"]["prompt"], 'Generate an animated SVG of a pelican riding a bicycle with explicit viewBox="0 0 600 450". Spin both wheels around their hub centers, rotate the pedals/crankset, add subtle pelican bobbing/wing motion, and scroll clouds or road dashes with repeatCount="indefinite" or CSS infinite @keyframes. Use ONLY declarative SMIL (<animate>, <animateTransform>) or CSS @keyframes inside <style>. Do NOT use <script>, external links, or foreignObject. Output ONLY raw <svg>...</svg> code.')
         provider = dict(id="anim1", name="anim1", default_model="claude-sonnet-4-6", auth_type="api_key",
                         base_url="https://example.invalid", wire_api="messages",
                         has_credential=True, _secrets={"api_key": "dummy"})
-        sse = (
-            'data: ' + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 8}}}) + '\n\n'
-            'data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": smil_svg}}) + '\n\n'
-            'data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 90}}) + '\n\n'
-            'data: {"type": "message_stop"}\n\n'
-        ).encode()
-        chunks = iter([sse, b""])
-        resp = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
-                               read1=lambda _, **kw: next(chunks), release_conn=lambda: None)
-        out = []
-        with patch.object(server, "make_http_pool") as pool:
-            pool.return_value = (pool, "direct")
-            pool.request.return_value = resp
-            server.run_provider_benchmark(provider, {"probe_id": "pelican_svg_anim"}, out.append)
-            sent_payload = json.loads(pool.request.call_args.kwargs["body"].decode("utf-8"))
-        self.assertEqual(sent_payload.get("max_tokens"), 16384)
-        self.assertTrue(out[-1]["fingerprint"]["svg_meta"]["has_animation"])
+        def run_pel(cfg):
+            sse = (
+                'data: ' + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 8}}}) + '\n\n'
+                'data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": smil_svg}}) + '\n\n'
+                'data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 90}}) + '\n\n'
+                'data: {"type": "message_stop"}\n\n'
+            ).encode()
+            chunks = iter([sse, b""])
+            resp = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                   read1=lambda _, **kw: next(chunks), release_conn=lambda: None)
+            out_l = []
+            with patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.return_value = resp
+                server.run_provider_benchmark(provider, cfg, out_l.append)
+                sent_p = json.loads(pool.request.call_args.kwargs["body"].decode("utf-8"))
+            return out_l[-1], sent_p
+        d_def, p_def = run_pel({"probe_id": "pelican_svg"})
+        self.assertEqual(p_def.get("max_tokens"), 16384)
+        self.assertEqual(p_def["messages"][0]["content"], 'Generate an animated SVG of a pelican riding a bicycle with explicit viewBox="0 0 600 450". Spin both wheels around their hub centers, rotate the pedals/crankset, add subtle pelican bobbing/wing motion, and scroll clouds or road dashes with repeatCount="indefinite" or CSS infinite @keyframes. Use ONLY declarative SMIL (<animate>, <animateTransform>) or CSS @keyframes inside <style>. Do NOT use <script>, external links, or foreignObject. Output ONLY raw <svg>...</svg> code.')
+        self.assertTrue(d_def["fingerprint"]["svg_meta"]["has_animation"])
+        _, p_ovr = run_pel({"probe_id": "pelican_svg", "prompt": "Draw an animated SVG pelican"})
+        self.assertEqual(p_ovr["messages"][0]["content"], "Draw an animated SVG pelican")
 
 
     def test_accuracy_fixes_usage_probe_checks_and_fingerprint(self):
