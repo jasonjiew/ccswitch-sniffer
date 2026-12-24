@@ -256,6 +256,7 @@
       border: 1px solid var(--border-soft); overflow: hidden; display: flex; margin-top: 4px;
     }
     .wf-ttft { background: var(--amber); height: 100%; }
+    .wf-think { background: var(--purple); height: 100%; }
     .wf-gen { background: var(--green); height: 100%; }
     .tps-track {
       width: 96px; height: 6px; border-radius: 99px; background: var(--bg-input);
@@ -280,6 +281,7 @@
     .bar-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
     .bar-rail { height: 18px; background: var(--bg-input); border-radius: 5px; overflow: hidden; display: flex; border: 1px solid var(--border-soft); }
     .bar-seg-ttft { background: linear-gradient(90deg, #d97706, #f59e0b); height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; font-weight: 700; overflow: hidden; }
+    .bar-seg-think { background: linear-gradient(90deg, #7c3aed, #a78bfa); height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; font-weight: 700; overflow: hidden; }
     .bar-seg-gen { background: linear-gradient(90deg, #0ea5e9, #22c55e); height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; font-weight: 700; overflow: hidden; }
     .bar-seg-tps { background: linear-gradient(90deg, #6366f1, #06b6d4); height: 100%; border-radius: 4px; }
     .bar-val { text-align: right; font-family: var(--mono); font-weight: 600; }
@@ -682,10 +684,11 @@
       <!-- Charts -->
       <div class="charts-grid">
         <div class="card">
+          <div class="chart-body" style="padding-bottom:0;font-size:11px;color:var(--text-dim);display:none;" id="chartWarningBar"></div>
           <div class="card-head">
-            <div class="card-title">⏱ 延迟瀑布排行（首字 + 生成）</div>
+            <div class="card-title">⏱ 延迟瀑布排行（首字 + 思考 + 生成）</div>
             <div style="font-size:11px;color:var(--text-dim);">
-              <span style="color:#f59e0b;">■</span> 首字 TTFT &nbsp; <span style="color:#22c55e;">■</span> 生成耗时
+              <span style="color:#f59e0b;">■</span> 首字 TTFT &nbsp; <span style="color:#a78bfa;">■</span> 思考阶段 &nbsp; <span style="color:#22c55e;">■</span> 正文生成
             </div>
           </div>
           <div class="chart-body" id="latencyChart">
@@ -726,6 +729,7 @@
             </select>
             <button class="btn sm" id="btnToggleBlind" title="隐藏厂商与模型名称并随机打乱，纯靠画质盲测对比">🙈 盲测模式</button>
             <button class="btn sm primary" id="btnRunPelicanFromGallery">▶ 运行鹈鹕盲测</button>
+            <button class="btn sm" id="btnRunPelicanAnimFromGallery" title="要求仅用 SMIL / CSS @keyframes 实现循环动画（无 JS，画廊内可直接播放）">🎬 动态版盲测</button>
           </div>
         </div>
         <div style="padding:12px 14px;">
@@ -1011,11 +1015,16 @@
     }
 
     const PRESETS = {
-      fast:       { probe_id: "speed_fast",      effort: "low", rounds: 1, concurrency: 5 },
-      checkup:    { probe_id: "fingerprint_std", effort: "low", rounds: 1, concurrency: 4 },
-      modeltrace: { probe_id: "modeltrace_v6",   effort: "low", rounds: 3, concurrency: 4 },
-      pelican:    { probe_id: "pelican_svg",     effort: "low", rounds: 1, concurrency: 4 },
+      fast:         { probe_id: "speed_fast",       effort: "low", rounds: 1, concurrency: 5 },
+      checkup:      { probe_id: "fingerprint_std",  effort: "low", rounds: 1, concurrency: 4 },
+      modeltrace:   { probe_id: "modeltrace_v6",    effort: "low", rounds: 3, concurrency: 4 },
+      pelican:      { probe_id: "pelican_svg",      effort: "low", rounds: 1, concurrency: 4 },
+      pelican_anim: { probe_id: "pelican_svg_anim", effort: "low", rounds: 1, concurrency: 4 },
     };
+
+    function isPelicanProbe(probeId) {
+      return probeId === "pelican_svg" || probeId === "pelican_svg_anim";
+    }
 
     const state = {
       providers: [],
@@ -1082,14 +1091,34 @@
     }
 
     // ===================== Safe SVG Extraction & Rendering =====================
+    function decodeBasicHtmlEntities(s) {
+      return s
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#(?:39|x27);/gi, "'")
+        .replace(/&amp;/gi, "&");
+    }
+
     function extractSanitizedSvg(text) {
       if (!text || typeof text !== "string") return null;
-      const m = text.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
+      let candidate = text;
+      let m = candidate.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
+      if (!m && /<svg:svg\b/i.test(candidate)) {
+        const norm = candidate.replace(/<(\/?)svg:/gi, "<$1");
+        m = norm.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
+      }
+      if (!m && /&lt;\s*(?:svg:)?svg\b/i.test(candidate)) {
+        const unesc = decodeBasicHtmlEntities(candidate).replace(/<(\/?)svg:/gi, "<$1");
+        m = unesc.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
+      }
       if (!m) return null;
       const rawSvg = m[0];
+      const hadScript = /<script\b/i.test(rawSvg);
       // Defense-in-depth sanitization before embedding as data:image/svg+xml inside <img>
       let safe = rawSvg
         .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+        .replace(/<script\b[^>]*\/>/gi, "")
         .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, "")
         .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
         .replace(/\b(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|data:(?!image\/))[^"]*"|'\s*(?:javascript:|https?:|data:(?!image\/))[^']*')/gi, "");
@@ -1109,29 +1138,38 @@
         }
       }
       const dataUri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(safe);
-      return { rawSvg, safeSvg: safe, dataUri };
+      return { rawSvg, safeSvg: safe, dataUri, hadScript };
     }
 
     function getSvgMeta(r) {
       if (!r || !r.ok) return null;
       if (r.fingerprint?.svg_meta) return r.fingerprint.svg_meta;
-      if (r.probe_id === "pelican_svg" || /<svg\b/i.test(r.output_text || "")) {
+      if (isPelicanProbe(r.probe_id) || /<svg\b/i.test(r.output_text || "")) {
         const extracted = extractSanitizedSvg(r.output_text || "");
-        const hasOpen = /<svg\b/i.test(r.output_text || "");
+        const hasOpen = /<svg\b|<svg:svg\b|&lt;\s*(?:svg:)?svg\b/i.test(r.output_text || "");
         if (!extracted) {
           return {
             has_svg: false, truncated: hasOpen, valid_xml: false, has_viewbox: false,
-            primitives: 0, paths: 0, curves: 0, colors: 0, gradients: 0, byte_len: 0,
+            primitives: 0, paths: 0, curves: 0, colors: 0, gradients: 0,
+            smil_anims: 0, css_keyframes: 0, anim_count: 0, has_animation: false, has_script: false,
+            byte_len: 0,
             score: hasOpen ? 5 : 0, tier: hasOpen ? "F 截断/残缺" : "F 无有效SVG", tier_class: "red",
             parse_error: hasOpen ? "SVG 未闭合" : "未检测到 <svg> 标签",
           };
         }
+        const smil = (extracted.rawSvg.match(/<(?:animate|animateTransform|animateMotion|set)\b/gi) || []).length;
+        const cssKf = (extracted.rawSvg.match(/@(?:-webkit-)?keyframes\b/gi) || []).length;
+        const hasCssAnim = /\banimation(?:-name)?\s*:/i.test(extracted.rawSvg);
         return {
           has_svg: true, truncated: false, valid_xml: true, has_viewbox: /viewBox\s*=/i.test(extracted.rawSvg),
           primitives: (extracted.rawSvg.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length,
           paths: (extracted.rawSvg.match(/<path\b/gi) || []).length,
-          curves: 0, colors: 0, gradients: 0, byte_len: extracted.rawSvg.length,
-          score: 60, tier: "已生成", tier_class: "accent", parse_error: "",
+          curves: 0, colors: 0, gradients: 0,
+          smil_anims: smil, css_keyframes: cssKf, bound_css_anims: 0, anim_count: smil,
+          has_animation: smil > 0,
+          has_script: extracted.hadScript,
+          byte_len: extracted.rawSvg.length,
+          score: null, tier: "待后端重测", tier_class: "amber", parse_error: "缺少后端 svg_meta 评分",
         };
       }
       return null;
@@ -1180,10 +1218,12 @@
           savedAt: new Date().toISOString(),
         });
         let payload = buildPayload();
+        let savedOk = false;
         // Guard against localStorage QuotaExceededError (e.g. multiple rounds of large SVGs)
         while (true) {
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            savedOk = true;
             break;
           } catch (quotaErr) {
             if (state.history.length > 0) {
@@ -1193,6 +1233,23 @@
               break;
             }
           }
+        }
+        if (!savedOk) {
+          // Retry once after stripping verbose reasoning_text from persisted copy
+          const compactResults = Object.fromEntries(
+            Object.entries(state.results).map(([k, v]) => [k, v && typeof v === "object" ? { ...v, reasoning_text: "" } : v])
+          );
+          const compactRounds = Object.fromEntries(
+            Object.entries(state.roundHistory).map(([k, arr]) => [k, Array.isArray(arr) ? arr.map(r => r && typeof r === "object" ? { ...r, reasoning_text: "" } : r) : arr])
+          );
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...payload, results: compactResults, roundHistory: compactRounds }));
+            savedOk = true;
+          } catch {}
+        }
+        if (!savedOk && !state._quotaWarned) {
+          state._quotaWarned = true;
+          showToast("浏览器本地存储空间已满，本轮最新结果仅保留在当前内存中（可导出 HTML/JSON 备份）", "warn", 4500);
         }
         renderHistorySelector();
         updateSavedBadge(payload.savedAt);
@@ -1246,11 +1303,66 @@
     // ===================== Similarity & ModelTrace =====================
     function jaccardSet(a, b) {
       const sa = new Set(a || []), sb = new Set(b || []);
-      if (!sa.size && !sb.size) return 1;
+      if (!sa.size && !sb.size) return 0;
       let inter = 0;
       for (const x of sa) if (sb.has(x)) inter++;
       const u = sa.size + sb.size - inter;
       return u ? inter / u : 0;
+    }
+    function stripModelVendorPrefix(name) {
+      const s = String(name || "").toLowerCase().trim();
+      return s.includes("/") ? s.split("/").pop().trim() : s;
+    }
+    const MODEL_DATE_SUFFIX_RE = /^-(?:20\d{2}-?\d{2}-?\d{2}|latest)$/;
+    function isDatedModelAlias(a, b) {
+      if (!a || !b || a === b) return false;
+      if (a.startsWith(b + "-")) return MODEL_DATE_SUFFIX_RE.test(a.slice(b.length));
+      if (b.startsWith(a + "-")) return MODEL_DATE_SUFFIX_RE.test(b.slice(a.length));
+      return false;
+    }
+    function isSameModelOrDatedAlias(a, b) {
+      const ba = stripModelVendorPrefix(a), bb = stripModelVendorPrefix(b);
+      if (!ba || !bb) return false;
+      return ba === bb || isDatedModelAlias(ba, bb);
+    }
+    function detectModelFamily(name) {
+      const s = stripModelVendorPrefix(name);
+      if (s.includes("claude")) return "claude";
+      if (/(gemini|gemma)/.test(s)) return "gemini";
+      if (s.includes("deepseek")) return "deepseek";
+      if (s.includes("qwen")) return "qwen";
+      if (s.includes("llama")) return "llama";
+      if (s.includes("mistral")) return "mistral";
+      if (/(?:^|[-_./])(gpt|codex|o1|o3|o4)(?:$|[-_./])/.test(s)) return "gpt";
+      return "";
+    }
+    function sanitizeModelTraceTextForCore(text) {
+      const stripped = stripModelTraceListPrefixes(text);
+      // Replace out-of-range integers (0 or >= 356) with a letter marker so upstream parseNumbers splits the run instead of stitching non-adjacent values.
+      return stripped.replace(/(?<![A-Za-z])\d+(?![A-Za-z])/g, (tok) => {
+        const v = Number(tok);
+        return (v >= 1 && v <= 355) ? tok : " X ";
+      });
+    }
+    function stripModelTraceListPrefixes(text) {
+      const lines = String(text || "").split(/\r?\n/);
+      const re = /^(\s*)(\d{1,3})[\.\)、]\s+(?=\d)/;
+      const matched = [];
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(re);
+        if (m) matched.push([i, Number(m[2])]);
+      }
+      if (matched.length >= 3) {
+        let seqHits = 0;
+        for (let k = 1; k < matched.length; k++) {
+          if (matched[k][1] === matched[k - 1][1] + 1) seqHits++;
+        }
+        if (matched[0][1] <= 3 && seqHits >= Math.max(2, Math.floor((matched.length * 3) / 5))) {
+          for (const [idx] of matched) lines[idx] = lines[idx].replace(re, "$1");
+          return lines.join("\n");
+        }
+      }
+      return String(text || "");
     }
     function charNgrams(text, n = 2) {
       const clean = (text || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -1283,38 +1395,88 @@
       }
       return Math.max(0, Math.min(1, 1 - Math.sqrt(Math.max(0, jsd))));
     }
-    function computeProtocolSimilarity(r1, r2) {
+    function computeProtocolSimilarityDetail(r1, r2) {
       const f1 = r1.fingerprint || {}, f2 = r2.fingerprint || {};
-      let score = 0;
-      const m1 = (r1.returned_model || "").toLowerCase(), m2 = (r2.returned_model || "").toLowerCase();
-      if (m1 && m2) score += m1 === m2 ? 25 : (m1.startsWith(m2) || m2.startsWith(m1) ? 18 : 0);
-      else if (!m1 && !m2) score += 12;
-      if (f1.id_style === f2.id_style) score += 18;
-      else if ((f1.id_style || "").split("_")[0] === (f2.id_style || "").split("_")[0]) score += 9;
-      score += 12 * jaccardSet(f1.item_id_prefixes, f2.item_id_prefixes);
-      score += 20 * jaccardSet(f1.event_sequence, f2.event_sequence);
-      score += 15 * (0.6 * jaccardSet(f1.usage_keys, f2.usage_keys) + 0.4 * (f1.has_reasoning === f2.has_reasoning ? 1 : 0));
+      let score = 0, total = 0, strongWeight = 0;
+      const m1 = stripModelVendorPrefix(r1.returned_model), m2 = stripModelVendorPrefix(r2.returned_model);
+      if (m1 || m2) {
+        total += 25; strongWeight += 25;
+        if (m1 && m2) score += m1 === m2 ? 25 : (isDatedModelAlias(m1, m2) ? 18 : 0);
+      }
+      const id1 = f1.id_style && f1.id_style !== "none" ? f1.id_style : "";
+      const id2 = f2.id_style && f2.id_style !== "none" ? f2.id_style : "";
+      if (id1 || id2) {
+        total += 18; strongWeight += 18;
+        if (id1 && id2) {
+          if (id1 === id2) score += 18;
+          else if (id1.split("_")[0] === id2.split("_")[0]) score += 9;
+        }
+      }
+      if ((f1.item_id_prefixes?.length || 0) + (f2.item_id_prefixes?.length || 0) > 0) {
+        total += 12; strongWeight += 12;
+        score += 12 * jaccardSet(f1.item_id_prefixes, f2.item_id_prefixes);
+      }
+      if ((f1.event_sequence?.length || 0) + (f2.event_sequence?.length || 0) > 0) {
+        total += 20; strongWeight += 10;
+        score += 20 * jaccardSet(f1.event_sequence, f2.event_sequence);
+      }
+      if ((f1.usage_keys?.length || 0) + (f2.usage_keys?.length || 0) > 0) {
+        total += 9;
+        score += 9 * jaccardSet(f1.usage_keys, f2.usage_keys);
+      }
+      total += 6;
+      if (f1.has_reasoning === f2.has_reasoning) score += 6;
+      total += 5;
       if (f1.wire_protocol === f2.wire_protocol) score += 5;
-      if (f1.server_family === f2.server_family) score += 5;
-      return score / 100;
+      const sf1 = f1.server_family && f1.server_family !== "unknown" ? f1.server_family : "";
+      const sf2 = f2.server_family && f2.server_family !== "unknown" ? f2.server_family : "";
+      if (sf1 || sf2) {
+        total += 5;
+        if (sf1 && sf2 && sf1 === sf2) score += 5;
+      }
+      const confidence = strongWeight >= 35 ? "high" : (strongWeight >= 18 ? "medium" : "low");
+      return { score: total > 0 ? score / total : 0, confidence, strongWeight };
+    }
+    function computeProtocolSimilarity(r1, r2) {
+      return computeProtocolSimilarityDetail(r1, r2).score;
     }
     function computeOverallSimilarity(r1, r2) {
       if (!r1 || !r2 || !r1.ok || !r2.ok) return null;
-      const proto = computeProtocolSimilarity(r1, r2);
-      let text = computeTextSimilarity(r1.output_text, r2.output_text);
+      const pd = computeProtocolSimilarityDetail(r1, r2);
+      const protoPct = Math.round(pd.score * 100);
+      if (r1.probe_id && r2.probe_id && r1.probe_id !== r2.probe_id) {
+        return {
+          incompatible: true,
+          proto: protoPct,
+          protoConfidence: pd.confidence,
+          text: null,
+          combined: null,
+          metricLabel: "探针不同不可比",
+        };
+      }
+      let text = null;
       let metricLabel = "输出文本";
-      if (state.mtCore) {
-        const n1 = state.mtCore.parseNumbers(r1.output_text || "");
-        const n2 = state.mtCore.parseNumbers(r2.output_text || "");
+      if (r1.probe_id === "modeltrace_v6" && r2.probe_id === "modeltrace_v6") {
+        if (!state.mtCore) {
+          return { incompatible: false, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "指纹核心未就绪" };
+        }
+        const n1 = state.mtCore.parseNumbers(sanitizeModelTraceTextForCore(r1.output_text || ""));
+        const n2 = state.mtCore.parseNumbers(sanitizeModelTraceTextForCore(r2.output_text || ""));
         if (n1.length >= 80 && n2.length >= 80) {
           text = computeNumberJsSimilarity(n1, n2);
-          metricLabel = "数值分布 JS";
+          metricLabel = "数值分布 JS(参考)";
+        } else {
+          return { incompatible: false, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "数字样本不足(<80)" };
         }
+      } else {
+        text = computeTextSimilarity(r1.output_text, r2.output_text);
       }
       return {
-        proto: Math.round(proto * 100),
+        incompatible: false,
+        proto: protoPct,
+        protoConfidence: pd.confidence,
         text: Math.round(text * 100),
-        combined: Math.round((0.55 * proto + 0.45 * text) * 100),
+        combined: Math.round((0.55 * pd.score + 0.45 * text) * 100),
         metricLabel,
       };
     }
@@ -1402,6 +1564,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             model_id: modelId,
+            returned_model: r.returned_model || "",
             provider_name: r.provider_name,
             protocol_hash: r.fingerprint?.protocol_hash || "",
             id_style: r.fingerprint?.id_style || "",
@@ -1416,7 +1579,15 @@
         recomputeAllModelTrace();
         renderAll();
         const saved = data.bank.models[modelId];
-        showToast(`已录入「${modelId}」到本地官方指纹库（${saved.sample_rounds}轮 · ${saved.total_numbers}数）`, "success", 4200);
+        const st = data.stats || {};
+        const dupMsg = st.skipped_duplicates ? `（已跳过 ${st.skipped_duplicates} 轮重复）` : "";
+        showToast(
+          st.added_rounds === 0 && st.skipped_duplicates
+            ? `「${modelId}」无新增轮次${dupMsg}`
+            : `已录入「${modelId}」到本地官方指纹库（新增 ${st.added_rounds ?? "-"}轮 · 累计 ${saved.sample_rounds}轮 / ${saved.total_numbers}数）${dupMsg}`,
+          st.added_rounds === 0 && st.skipped_duplicates ? "info" : "success",
+          4200
+        );
       } catch (e) {
         showToast("录入失败: " + e.message, "error", 4500);
       }
@@ -1462,33 +1633,52 @@
 
     function evaluateModelTraceForProvider(providerId) {
       if (!state.mtCore || !state.mtBank) return null;
-      const rounds = (state.roundHistory[providerId] || []).filter(r => r && r.ok);
       const latest = state.results[providerId];
-      if (!rounds.length && (!latest || !latest.ok)) return null;
-      const outputs = rounds.length ? rounds.map(r => r.output_text || "") : [latest.output_text || ""];
-      const validCounts = outputs.map(t => state.mtCore.parseNumbers(t).length);
-      const usable = outputs.filter((_, i) => validCounts[i] >= 80);
+      if (!latest || !latest.ok || latest.probe_id !== "modeltrace_v6") return null;
+      const mtRounds = (state.roundHistory[providerId] || []).filter(r => r && r.ok && r.probe_id === "modeltrace_v6");
+      const sourceRounds = mtRounds.length ? mtRounds : [latest];
+      const items = sourceRounds.map(r => {
+        const cleaned = sanitizeModelTraceTextForCore(r.output_text || "");
+        const expected = Number(r.expected_count || 0);
+        const minCount = expected ? Math.max(80, Math.ceil(expected * 0.55)) : 80;
+        const parsedCount = state.mtCore.parseNumbers(cleaned).length;
+        return { text: cleaned, expected_count: expected || undefined, minCount, parsedCount };
+      });
+      const usable = items.filter(it => it.parsedCount >= it.minCount);
       if (!usable.length) return null;
 
       try {
         const analysis = state.mtCore.analyzeGlobalOutputs(
-          usable.map(text => ({ text })),
+          usable.map(it => it.expected_count ? { text: it.text, expected_count: it.expected_count } : { text: it.text }),
           state.mtBank,
           { operatingPoint: state.mtOperatingPoint }
         );
-        const inBankIds = new Set((state.mtBank.models || []).map(m => m.id.toLowerCase()));
-        const claimed = (latest?.requested_model || "").toLowerCase().trim();
+        const inBankIds = new Set((state.mtBank.models || []).map(m => stripModelVendorPrefix(m.id)));
+        const claimedRaw = (latest?.requested_model || "").toLowerCase().trim();
+        const claimed = stripModelVendorPrefix(claimedRaw);
+        const returnedRaw = (latest?.returned_model || "").toLowerCase().trim();
+        const returned = stripModelVendorPrefix(returnedRaw);
         const inBank = inBankIds.has(claimed);
         const pct = Math.round((analysis.probability || 0) * 100);
         const uPct = Math.round((analysis.unknown_probability || 0) * 100);
+        const usableNumbers = usable.reduce((a, b) => a + b.parsedCount, 0);
+        const droppedRounds = items.length - usable.length;
+        let returnedModelConflict = false;
 
         let verdict = "uncertain", verdictLabel = "", verdictClass = "amber";
         if (analysis.decision === "accept" && analysis.accepted_model) {
-          const acc = analysis.accepted_model.toLowerCase();
-          const claimedFamily = claimed.includes("claude") ? "claude" : (/(gpt|o3|o4|codex)/.test(claimed) ? "gpt" : "");
+          const acc = stripModelVendorPrefix(analysis.accepted_model);
+          const claimedFamily = detectModelFamily(claimed);
           const accFamily = (analysis.results?.[0]?.family || "").toLowerCase();
-          if (acc === claimed || acc.startsWith(claimed + "-") || claimed.startsWith(acc + "-")) {
-            verdict = "match"; verdictLabel = `✅ 归因 ${analysis.accepted_model_name} (${pct}%)`; verdictClass = "green";
+          if (returned && !isSameModelOrDatedAlias(returned, acc)) {
+            returnedModelConflict = true;
+          }
+          if (isSameModelOrDatedAlias(acc, claimed)) {
+            if (returnedModelConflict) {
+              verdict = "mismatch"; verdictLabel = `⚠ 归因 ${analysis.accepted_model_name} 但实返 ${returned}`; verdictClass = "amber";
+            } else {
+              verdict = "match"; verdictLabel = `✅ 归因 ${analysis.accepted_model_name} (${pct}%)`; verdictClass = "green";
+            }
           } else if (!inBank) {
             if (claimedFamily && accFamily && claimedFamily !== accFamily) {
               verdict = "mismatch"; verdictLabel = `🚨 跨家族异常→${analysis.accepted_model_name} (${pct}%)`; verdictClass = "red";
@@ -1505,29 +1695,41 @@
             verdict = "uncertain"; verdictLabel = `⚠ 待复测 (最高 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`; verdictClass = "amber";
           }
         }
-        // Also compare against local custom official bank if present
+        // Also compare against local custom official bank (informational only; JS depends strongly on sample size)
         let customMatch = null;
         const customModels = Object.values(state.customBank?.models || {});
         if (customModels.length) {
           const pooled = new Array(355).fill(0);
-          for (const txt of usable) {
-            for (const n of state.mtCore.parseNumbers(txt)) if (n >= 1 && n <= 355) pooled[n - 1] += 1;
+          for (const it of usable) {
+            for (const n of state.mtCore.parseNumbers(it.text)) if (n >= 1 && n <= 355) pooled[n - 1] += 1;
           }
-          const exactCustom = customModels.find(cm => cm.model_id.toLowerCase() === claimed);
+          const exactCustom = customModels.find(cm => isSameModelOrDatedAlias(cm.model_id, claimed));
           const target = exactCustom || customModels.reduce((best, cm) => {
             const s = computeCountsJsSimilarity(pooled, cm.counts);
             return (!best || s > best.sim) ? { cm, sim: s } : best;
           }, null)?.cm;
           if (target) {
             const jsPct = Math.round(computeCountsJsSimilarity(pooled, target.counts) * 100);
-            customMatch = { model_id: target.model_id, js_pct: jsPct, exact_name: target.model_id.toLowerCase() === claimed };
+            customMatch = {
+              model_id: target.model_id,
+              js_pct: jsPct,
+              exact_name: isSameModelOrDatedAlias(target.model_id, claimed),
+              sample_rounds: Number(target.sample_rounds || 0),
+              total_numbers: Number(target.total_numbers || 0),
+              usable_numbers: usableNumbers,
+              low_sample: Number(target.sample_rounds || 0) < 3 || usableNumbers < 600,
+            };
           }
         }
 
         return {
           ...analysis,
-          total_valid_numbers: validCounts.reduce((a, b) => a + b, 0),
+          probe_id: latest.probe_id,
+          total_valid_numbers: usableNumbers,
+          dropped_rounds: droppedRounds,
           claimed_model: latest?.requested_model || "",
+          returned_model: latest?.returned_model || "",
+          returned_model_conflict: returnedModelConflict,
           claimed_in_bank: inBank,
           custom_match: customMatch,
           verdict, verdict_label: verdictLabel, verdict_class: verdictClass,
@@ -1638,21 +1840,139 @@
     }
 
     // ===================== Test Runner =====================
-    function aggregateRounds(rounds) {
+    function aggregateRounds(rounds, intendedRounds = null) {
       const oks = rounds.filter(r => r.ok);
       if (!oks.length) return rounds[rounds.length - 1];
       const latest = structuredClone(oks[oks.length - 1]);
-      if (oks.length === 1) { latest.rounds_count = 1; return latest; }
-      const avg = (fn) => Math.round(oks.reduce((s, r) => s + fn(r), 0) / oks.length * 10) / 10;
+      const plannedTotal = Math.max(rounds.length, Number(intendedRounds || 0));
+      latest.total_rounds = plannedTotal;
+      latest.attempted_rounds = rounds.length;
+      latest.failed_rounds = plannedTotal - oks.length;
+      latest.rounds_count = oks.length;
+
+      // Track cross-round consistency so a clean last round never masks earlier drift, fake streaming, truncation, or check failures.
+      const returnedModels = [...new Set(oks.map(r => r.returned_model || "").filter(Boolean))];
+      const protocolHashes = [...new Set(oks.map(r => r.fingerprint?.protocol_hash || "").filter(Boolean))];
+      const tokenSources = [...new Set(oks.map(r => r.metrics?.token_source || "").filter(Boolean))];
+      const tpsMethods = [...new Set(oks.map(r => r.metrics?.tps_method || "").filter(Boolean))];
+      const fakeStreamRounds = oks.filter(r => Boolean(r.metrics?.fake_stream)).length;
+      const truncatedRounds = oks.filter(r => Boolean(r.fingerprint?.truncated)).length;
+      const modelsDisagree = returnedModels.length > 1 && returnedModels.some(m => !isSameModelOrDatedAlias(returnedModels[0], m));
+      latest.round_summary = {
+        returned_models: returnedModels,
+        protocol_hashes: protocolHashes,
+        has_model_drift: oks.some(r => r.model_match === "mismatch") || modelsDisagree,
+        has_hash_drift: protocolHashes.length > 1,
+        has_fake_stream: fakeStreamRounds > 0,
+        all_fake_stream: fakeStreamRounds === oks.length,
+        fake_stream_rounds: fakeStreamRounds,
+        has_truncated: truncatedRounds > 0,
+        truncated_rounds: truncatedRounds,
+        has_check_failure: oks.some(r => (r.fingerprint?.checks_total || 0) > 0 && r.fingerprint.checks_passed < r.fingerprint.checks_total),
+        has_usage_anomaly: oks.some(r => Boolean(r.metrics?.usage_anomaly)),
+        has_mixed_token_source: tokenSources.length > 1,
+        has_mixed_tps_method: tpsMethods.length > 1,
+      };
+      if (latest.round_summary.has_model_drift && latest.model_match !== "mismatch") {
+        latest.model_match = "mismatch";
+      }
+      if (latest.round_summary.has_fake_stream) {
+        latest.metrics.fake_stream = true;
+      }
+      if (latest.round_summary.has_truncated && latest.fingerprint) {
+        latest.fingerprint.truncated = true;
+      }
+
+      if (oks.length === 1) return latest;
+      const avg = (fn, digits = 1) => {
+        const f = Math.pow(10, digits);
+        return Math.round((oks.reduce((s, r) => s + fn(r), 0) / oks.length) * f) / f;
+      };
+      const spreadStats = (vals, digits = 1) => {
+        const f = Math.pow(10, digits);
+        const r = v => Math.round(v * f) / f;
+        const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
+        const variance = vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length;
+        const sd = Math.sqrt(variance);
+        const sorted = [...vals].sort((a, b) => a - b);
+        const mid = sorted.length >> 1;
+        const med = (sorted.length & 1) ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+        return {
+          min: r(sorted[0]),
+          max: r(sorted[sorted.length - 1]),
+          median: r(med),
+          cv_pct: mean > 0 ? Math.round((sd / mean) * 1000) / 10 : 0,
+        };
+      };
+
+      const ttfts = oks.map(r => r.metrics.ttft_ms || 0);
+      const totals = oks.map(r => r.metrics.total_ms || 0);
+      const tpss = oks.map(r => r.metrics.output_tps || 0);
       latest.metrics.ttfb_ms = avg(r => r.metrics.ttfb_ms);
       latest.metrics.ttft_ms = avg(r => r.metrics.ttft_ms);
-      latest.metrics.first_text_ms = avg(r => r.metrics.first_text_ms);
+      latest.metrics.first_text_ms = avg(r => r.metrics.first_text_ms ?? r.metrics.ttft_ms);
+      latest.metrics.thinking_ms = Math.max(0, Math.round((latest.metrics.first_text_ms - latest.metrics.ttft_ms) * 10) / 10);
       latest.metrics.total_ms = avg(r => r.metrics.total_ms);
-      latest.metrics.gen_ms = avg(r => r.metrics.gen_ms);
-      latest.metrics.output_tps = Math.round(oks.reduce((s, r) => s + r.metrics.output_tps, 0) / oks.length * 100) / 100;
-      latest.metrics.visible_tps = Math.round(oks.reduce((s, r) => s + (r.metrics.visible_tps || r.metrics.output_tps), 0) / oks.length * 100) / 100;
-      latest.metrics.e2e_tps = Math.round(oks.reduce((s, r) => s + r.metrics.e2e_tps, 0) / oks.length * 100) / 100;
-      latest.rounds_count = oks.length;
+      latest.metrics.gen_ms = Math.max(0, Math.round((latest.metrics.total_ms - latest.metrics.ttft_ms) * 10) / 10);
+      latest.metrics.visible_gen_ms = Math.max(0, Math.round((latest.metrics.total_ms - latest.metrics.first_text_ms) * 10) / 10);
+      latest.metrics.decode_span_ms = avg(r => r.metrics.decode_span_ms || 0);
+      latest.metrics.visible_span_ms = avg(r => r.metrics.visible_span_ms || 0);
+
+      // Weighted throughput ratios (sum(tokens) / sum(span_s)) instead of arithmetic mean of rates.
+      const sumOutTok = oks.reduce((s, r) => s + (r.metrics.output_tokens || 0), 0);
+      const sumVisTok = oks.reduce((s, r) => s + (r.metrics.visible_tokens ?? r.metrics.output_tokens ?? 0), 0);
+      const sumTotalS = Math.max(0.001, oks.reduce((s, r) => s + (r.metrics.total_ms || 0), 0) / 1000.0);
+      const sumTtfbGenS = Math.max(0.001, oks.reduce((s, r) => s + Math.max(1.0, (r.metrics.total_ms || 0) - (r.metrics.ttfb_ms || 0)), 0) / 1000.0);
+      const sumDecodeS = Math.max(0.001, oks.reduce((s, r) => s + Math.max(1.0, r.metrics.decode_span_ms || 0), 0) / 1000.0);
+      const sumVisS = Math.max(0.001, oks.reduce((s, r) => s + Math.max(1.0, r.metrics.visible_span_ms || r.metrics.decode_span_ms || 0), 0) / 1000.0);
+      latest.metrics.e2e_tps = Math.round((sumOutTok / sumTotalS) * 100) / 100;
+      latest.metrics.total_gen_tps = Math.round((sumOutTok / sumTtfbGenS) * 100) / 100;
+      if (latest.round_summary.has_fake_stream) {
+        latest.metrics.output_tps = latest.metrics.e2e_tps;
+        latest.metrics.visible_tps = Math.round((sumVisTok / sumTotalS) * 100) / 100;
+        latest.metrics.tps_method = "e2e_fake_stream";
+      } else if (oks.every(r => r.metrics.tps_method === "visible_decode" || r.metrics.tps_method === "visible_decode_streamed")) {
+        latest.metrics.visible_tps = Math.round((sumVisTok / sumVisS) * 100) / 100;
+        latest.metrics.output_tps = latest.metrics.visible_tps;
+        if (latest.round_summary.has_mixed_tps_method) latest.metrics.tps_method = "visible_decode_mixed";
+      } else if (oks.every(r => r.metrics.tps_method === "exact_decode")) {
+        latest.metrics.output_tps = Math.round((sumOutTok / sumDecodeS) * 100) / 100;
+        latest.metrics.visible_tps = Math.round((sumVisTok / sumVisS) * 100) / 100;
+      } else {
+        latest.metrics.visible_tps = Math.round((sumVisTok / sumVisS) * 100) / 100;
+        latest.metrics.output_tps = latest.metrics.visible_tps;
+        latest.metrics.tps_method = "visible_decode_mixed";
+      }
+      const steadyRounds = oks.filter(r => typeof r.metrics.steady_tps === "number");
+      latest.metrics.steady_tps = steadyRounds.length
+        ? Math.round((steadyRounds.reduce((s, r) => s + r.metrics.steady_tps, 0) / steadyRounds.length) * 100) / 100
+        : null;
+
+      latest.metrics.output_tokens = Math.round(sumOutTok / oks.length);
+      latest.metrics.chunk_count = Math.round(avg(r => r.metrics.chunk_count || 0, 0));
+      latest.metrics.text_chunk_count = Math.round(avg(r => r.metrics.text_chunk_count || 0, 0));
+      latest.metrics.max_chunk_share = avg(r => r.metrics.max_chunk_share || 0, 3);
+      latest.metrics.avg_inter_ms = avg(r => r.metrics.avg_inter_ms || 0, 2);
+      latest.metrics.p95_inter_ms = avg(r => r.metrics.p95_inter_ms || 0, 2);
+      latest.metrics.jitter_ms = avg(r => r.metrics.jitter_ms || 0, 2);
+      const rsnRounds = oks.filter(r => typeof r.metrics.reasoning_tokens === "number");
+      if (rsnRounds.length === oks.length) {
+        latest.metrics.reasoning_tokens = Math.round(rsnRounds.reduce((s, r) => s + r.metrics.reasoning_tokens, 0) / oks.length);
+        latest.metrics.visible_tokens = latest.metrics.output_tokens > latest.metrics.reasoning_tokens
+          ? latest.metrics.output_tokens - latest.metrics.reasoning_tokens
+          : Math.round(sumVisTok / oks.length);
+      } else {
+        latest.metrics.visible_tokens = Math.round(sumVisTok / oks.length);
+        if (rsnRounds.length) {
+          latest.metrics.reasoning_tokens = Math.round(rsnRounds.reduce((s, r) => s + r.metrics.reasoning_tokens, 0) / rsnRounds.length);
+          latest.round_summary.partial_reasoning_usage = true;
+        }
+      }
+      latest.metrics.spread = {
+        ttft_ms: spreadStats(ttfts, 1),
+        total_ms: spreadStats(totals, 1),
+        output_tps: spreadStats(tpss, 2),
+      };
       return latest;
     }
 
@@ -1715,7 +2035,7 @@
       startLiveTicker();
       renderTable();
       renderStreams();
-      if ($("selProbe").value === "pelican_svg") renderSvgGallery();
+      if (isPelicanProbe($("selProbe").value)) renderSvgGallery();
 
       const body = {
         app, provider_id: pid,
@@ -1782,6 +2102,16 @@
                 endpoint: ev.endpoint,
                 ttfb_ms: ev.ttfb_ms,
                 total_ms: ev.total_ms,
+                retry_overhead_ms: ev.retry_overhead_ms || 0,
+                attempt_count: ev.attempt_count || 1,
+                received_chars: ev.received_chars || 0,
+                finish_reason: ev.finish_reason || "",
+                output_tokens: ev.output_tokens ?? null,
+                reasoning_tokens: ev.reasoning_tokens ?? null,
+                reasoning_preview: ev.reasoning_preview || "",
+                event_counts: ev.event_counts || {},
+                ignored_sse_chunks: ev.ignored_sse_chunks || 0,
+                fallback_notes: ev.fallback_notes || [],
                 headers: ev.headers || {},
               };
             }
@@ -1830,7 +2160,7 @@
         }
         collected.push(res);
         state.roundHistory[providerId] = collected;
-        state.results[providerId] = aggregateRounds(collected);
+        state.results[providerId] = aggregateRounds(collected, rounds);
         const mt = evaluateModelTraceForProvider(providerId);
         if (mt) state.mtResults[providerId] = mt;
         else delete state.mtResults[providerId];
@@ -1860,7 +2190,7 @@
       $("btnStop").style.display = "inline-flex";
       $("progressBanner").classList.add("show");
       if ($("btnProgressToGallery")) {
-        $("btnProgressToGallery").style.display = $("selProbe").value === "pelican_svg" ? "inline-flex" : "none";
+        $("btnProgressToGallery").style.display = isPelicanProbe($("selProbe").value) ? "inline-flex" : "none";
       }
       updateProgressBanner();
 
@@ -1921,16 +2251,41 @@
       renderStreams();
     }
 
+    function getActiveMtResult(pid) {
+      const r = state.results[pid];
+      const mt = state.mtResults[pid];
+      if (!r || !r.ok || !mt) return null;
+      if (mt.probe_id && r.probe_id && mt.probe_id !== r.probe_id) return null;
+      return mt;
+    }
+
+    function getDominantProbeInfo(oks) {
+      const counts = {};
+      for (const r of oks) {
+        const pid = r.probe_id || "unknown";
+        counts[pid] = (counts[pid] || 0) + 1;
+      }
+      const probeIds = Object.keys(counts);
+      const selectedProbe = $("selProbe")?.value || "";
+      const primaryProbe = (selectedProbe && counts[selectedProbe])
+        ? selectedProbe
+        : probeIds.sort((a, b) => counts[b] - counts[a])[0] || "";
+      return { probeIds, mixed: probeIds.length > 1, primaryProbe, counts };
+    }
+
     function renderKpis() {
       $("runCountText").textContent = String(state.selectedIds.size);
       const tested = Object.values(state.results);
       const oks = tested.filter(r => r.ok);
       const fails = tested.filter(r => !r.ok);
+      const credTotal = state.providers.filter(p => p.has_credential).length;
 
       $("failedCountText").textContent = String(fails.length);
       $("btnRetryFailed").style.display = fails.length && !state.running ? "inline-flex" : "none";
 
-      $("kpiTestedCount").textContent = `${tested.length}/${state.providers.length}`;
+      $("kpiTestedCount").textContent = state.providers.length > credTotal
+        ? `${tested.length}/${credTotal} 可测(${state.providers.length}总)`
+        : `${tested.length}/${credTotal}`;
       if (tested.length) {
         const rate = Math.round((oks.length / tested.length) * 100);
         $("kpiAvail").textContent = `${oks.length}/${tested.length}`;
@@ -1943,24 +2298,47 @@
       }
 
       if (oks.length) {
-        const bestTtft = [...oks].sort((a, b) => a.metrics.ttft_ms - b.metrics.ttft_ms)[0];
-        const bestTps = [...oks].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps)[0];
-        const bestTot = [...oks].sort((a, b) => a.metrics.total_ms - b.metrics.total_ms)[0];
+        const probeInfo = getDominantProbeInfo(oks);
+        const comparableOks = oks.filter(r => (r.probe_id || "unknown") === probeInfo.primaryProbe);
+        const mixNote = probeInfo.mixed ? ` · 仅计 ${probeInfo.primaryProbe}` : "";
+        const bestTtft = [...comparableOks].sort((a, b) => a.metrics.ttft_ms - b.metrics.ttft_ms)[0];
+        const streamOks = comparableOks.filter(r => !r.metrics.fake_stream);
+        const tpsPool = streamOks.length ? streamOks : comparableOks;
+        const bestTps = [...tpsPool].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps)[0];
+        const bestTot = [...comparableOks].sort((a, b) => a.metrics.total_ms - b.metrics.total_ms)[0];
         $("kpiBestTtft").textContent = fmtMs(bestTtft.metrics.ttft_ms);
-        $("kpiBestTtftName").textContent = bestTtft.provider_name;
+        $("kpiBestTtftName").textContent = `${bestTtft.provider_name}${(bestTtft.metrics.thinking_ms || 0) >= 200 ? ` (可见 ${fmtMs(bestTtft.metrics.first_text_ms)})` : ""}${mixNote}`;
         $("kpiBestTps").textContent = fmtTps(bestTps.metrics.output_tps);
-        $("kpiBestTpsName").textContent = `${bestTps.provider_name} (${bestTps.metrics.output_tokens} tok)`;
+        const tpsQual = [
+          bestTps.metrics.fake_stream ? "假流式" : "",
+          bestTps.metrics.token_source !== "usage" ? "估算" : "",
+        ].filter(Boolean).join("·");
+        $("kpiBestTpsName").textContent = `${bestTps.provider_name} (${bestTps.metrics.visible_tokens ?? bestTps.metrics.output_tokens} tok${tpsQual ? "·" + tpsQual : ""})${mixNote}`;
         $("kpiBestTotal").textContent = fmtMs(bestTot.metrics.total_ms);
-        $("kpiBestTotalName").textContent = bestTot.provider_name;
+        $("kpiBestTotalName").textContent = `${bestTot.provider_name}${mixNote}`;
 
-        const hashes = new Set(oks.map(r => r.fingerprint?.protocol_hash).filter(Boolean));
-        const suspect = Object.values(state.mtResults).filter(x => x.verdict === "mismatch").length;
+        const strongHashes = new Set(oks.filter(r => r.fingerprint?.hash_confidence !== "low").map(r => r.fingerprint?.protocol_hash).filter(Boolean));
+        const weakCnt = oks.filter(r => r.fingerprint?.hash_confidence === "low").length;
+        const activeMts = oks.map(r => getActiveMtResult(r.provider_id)).filter(Boolean);
+        const suspect = activeMts.filter(x => x.verdict === "mismatch").length;
         const drift = oks.filter(r => r.model_match === "mismatch").length;
-        $("kpiFpSummary").textContent = `${hashes.size} 协议簇`;
-        if (suspect || drift) {
-          $("kpiFpSub").innerHTML = `<span style="color:var(--red);">⚠ ${suspect ? suspect + "个疑似调包 " : ""}${drift ? drift + "个模型漂移" : ""}</span>`;
+        const unknownModelCnt = oks.filter(r => r.model_match === "unknown").length;
+        const truncatedCnt = oks.filter(r => Boolean(r.fingerprint?.truncated || r.round_summary?.has_truncated)).length;
+        $("kpiFpSummary").textContent = `${strongHashes.size} 协议簇${weakCnt ? ` (+${weakCnt}弱)` : ""}`;
+        const issues = [];
+        if (suspect) issues.push(`${suspect}个疑似调包`);
+        if (drift) issues.push(`${drift}个模型漂移`);
+        if (truncatedCnt) issues.push(`${truncatedCnt}个输出截断`);
+        if (issues.length) {
+          $("kpiFpSub").innerHTML = `<span style="color:var(--red);">⚠ ${issues.join(" · ")}</span>`;
+        } else if (!activeMts.length) {
+          $("kpiFpSub").textContent = unknownModelCnt
+            ? `未跑 ModelTrace · ${unknownModelCnt}家未返模型名`
+            : `未跑 ModelTrace（仅核查实返模型名）`;
+        } else if (unknownModelCnt) {
+          $("kpiFpSub").textContent = `ModelTrace 未见异常 · ${unknownModelCnt}家未返模型名`;
         } else {
-          $("kpiFpSub").textContent = `✅ 未发现模型调包或改名`;
+          $("kpiFpSub").textContent = `✅ ModelTrace ${activeMts.length}家未见调包`;
         }
       } else {
         $("kpiBestTtft").textContent = "-"; $("kpiBestTtftName").textContent = "-";
@@ -1993,13 +2371,34 @@
       const maxTotal = Math.max(1, ...oks.map(r => r.metrics.total_ms));
       const maxTps = Math.max(1, ...oks.map(r => r.metrics.output_tps));
 
-      // Compute rank by total_ms (or current sort key)
+      // Compute rank aligned with current sort key & direction (do not mix SVG scores with similarity percentages)
+      const rankTh = document.querySelector("th.rank-cell") || document.querySelector("#tab-overview thead th:nth-child(2)");
+      if (rankTh) {
+        const basisMap = { ttft_ms: "首字 TTFT", total_ms: "总耗时", output_tps: "输出 TPS", similarity: "指纹/SVG评分" };
+        rankTh.title = `当前排名依据：${basisMap[state.sortKey || "total_ms"] || "总耗时"}`;
+      }
+      const rankModeSvg = state.sortKey === "similarity" && oks.some(r => { const sm = getSvgMeta(r); return sm && typeof sm.score === "number"; });
+      const rankMetric = (r) => {
+        if (state.sortKey === "similarity") {
+          if (rankModeSvg) {
+            const sm = getSvgMeta(r);
+            return (sm && typeof sm.score === "number") ? sm.score : null;
+          }
+          if (!baseRes) return null;
+          if (r.provider_id === baseRes.provider_id) return 101;
+          const sim = computeOverallSimilarity(baseRes, r);
+          return (sim && sim.combined !== null) ? sim.combined : null;
+        }
+        return r.metrics?.[state.sortKey || "total_ms"] ?? null;
+      };
       const rankOrder = [...oks].sort((a, b) => {
-        if (state.sortKey === "output_tps") return b.metrics.output_tps - a.metrics.output_tps;
-        if (state.sortKey === "ttft_ms") return a.metrics.ttft_ms - b.metrics.ttft_ms;
-        return a.metrics.total_ms - b.metrics.total_ms;
+        const va = rankMetric(a), vb = rankMetric(b);
+        if (va === null && vb === null) return 0;
+        if (va === null) return 1;
+        if (vb === null) return -1;
+        return (!state.sortKey || state.sortDir === "asc") ? va - vb : vb - va;
       });
-      const rankMap = Object.fromEntries(rankOrder.map((r, i) => [r.provider_id, i + 1]));
+      const rankMap = Object.fromEntries(rankOrder.filter(r => rankMetric(r) !== null).map((r, i) => [r.provider_id, i + 1]));
 
       const credProviders = state.providers.filter(p => p.has_credential);
       const chkAll = $("chkAll");
@@ -2037,16 +2436,14 @@
         list.sort((a, b) => {
           const ra = state.results[a.id], rb = state.results[b.id];
           const val = (r) => {
-            if (!r || !r.ok) return state.sortDir === "asc" ? 1e15 : -1e15;
-            if (state.sortKey === "similarity") {
-              const sm = getSvgMeta(r);
-              if (sm) return sm.score;
-              if (!baseRes) return 0;
-              return r.provider_id === baseRes.provider_id ? 101 : (computeOverallSimilarity(baseRes, r)?.combined ?? 0);
-            }
-            return r.metrics?.[state.sortKey] ?? 0;
+            if (!r || !r.ok) return null;
+            return rankMetric(r);
           };
-          return state.sortDir === "asc" ? val(ra) - val(rb) : val(rb) - val(ra);
+          const va = val(ra), vb = val(rb);
+          if (va === null && vb === null) return 0;
+          if (va === null) return 1;
+          if (vb === null) return -1;
+          return state.sortDir === "asc" ? va - vb : vb - va;
         });
       }
 
@@ -2098,6 +2495,8 @@
           modelCell += `<div class="sub-val"><span class="pill red">实返: ${esc(r.returned_model)}</span></div>`;
         } else if (r && r.ok && r.returned_model) {
           modelCell += `<div class="sub-val mono" style="color:var(--green);">✓ ${esc(r.returned_model)}</div>`;
+        } else if (r && r.ok && r.model_match === "unknown") {
+          modelCell += `<div class="sub-val" style="color:var(--amber);">未返模型名</div>`;
         } else if (syncedModels.length) {
           const errHint = p.models_sync_error ? ` title="上次刷新失败: ${esc(p.models_sync_error)}"` : "";
           modelCell += `<div class="sub-val"${errHint} style="color:var(--text-dim);">已同步 ${syncedModels.length} 模型 · <a href="#" class="sync-one-model" data-pid="${esc(p.id)}" style="color:var(--accent);text-decoration:none;">↻</a></div>`;
@@ -2128,20 +2527,35 @@
           } else {
             delta = `TTFB ${fmtMs(m.ttfb_ms)}`;
           }
+          const thinkMs = m.thinking_ms ?? Math.max(0, (m.first_text_ms ?? m.ttft_ms) - m.ttft_ms);
+          if (thinkMs >= 200) {
+            const visSpan = `<span style="color:var(--purple);" title="首个可见正文字符到达时间 ${fmtMs(m.first_text_ms)}（含思考 ${fmtMs(thinkMs)}）">可见 ${fmtMs(m.first_text_ms)}</span>`;
+            delta = delta ? `${delta} · ${visSpan}` : visSpan;
+          }
           ttftHtml = `<div class="mono" style="font-weight:700;color:${color};">${fmtMs(m.ttft_ms)}</div><div class="sub-val mono">${delta}</div>`;
         }
 
-        // Total cell
+        // Total cell (3-segment normalized waterfall: TTFT + Thinking + Visible Gen <= 100%)
         let totalHtml = `<span style="color:var(--text-muted);">-</span>`;
         if (r && r.ok) {
           const m = r.metrics;
-          const w1 = Math.max(4, Math.round((m.ttft_ms / maxTotal) * 100));
-          const w2 = Math.max(4, Math.round((m.gen_ms / maxTotal) * 100));
+          const thinkMs = m.thinking_ms ?? Math.max(0, (m.first_text_ms ?? m.ttft_ms) - m.ttft_ms);
+          const visGenMs = m.visible_gen_ms ?? Math.max(0, m.total_ms - m.ttft_ms - thinkMs);
+          const raw1 = (m.ttft_ms / maxTotal) * 100;
+          const raw2 = (thinkMs / maxTotal) * 100;
+          const raw3 = (visGenMs / maxTotal) * 100;
+          const segSum = Math.max(1, raw1 + raw2 + raw3);
+          const scale = segSum > 100 ? 100 / segSum : 1;
+          const w1 = raw1 * scale, w2 = raw2 * scale, w3 = raw3 * scale;
+          const retryTag = (m.retry_overhead_ms || 0) >= 50 ? ` <span class="pill amber" style="font-size:10px;padding:0 4px;" title="前序 ${m.attempt_count - 1} 次失败回退额外耗时 ${fmtMs(m.retry_overhead_ms)}，未计入此耗时">重试</span>` : "";
+          const truncTag = (r.fingerprint?.truncated || r.round_summary?.has_truncated) ? ` <span class="pill amber" style="font-size:10px;padding:0 4px;" title="输出触发截断或未完成（finish_reason=${esc(r.fingerprint?.finish_reason || r.fingerprint?.response_status || "incomplete")}）">截断</span>` : "";
+          const spreadTip = m.spread ? ` · 波动 ${fmtMs(m.spread.total_ms.min)}~${fmtMs(m.spread.total_ms.max)} (CV ${m.spread.total_ms.cv_pct}%)` : "";
           totalHtml = `
-            <div class="mono" style="font-weight:700;">${fmtMs(m.total_ms)}${r.rounds_count > 1 ? ` <span class="pill">${r.rounds_count}轮</span>` : ""}</div>
-            <div class="wf-track" title="首字 ${fmtMs(m.ttft_ms)} + 生成 ${fmtMs(m.gen_ms)}">
-              <div class="wf-ttft" style="width:${w1}%"></div>
-              <div class="wf-gen" style="width:${w2}%"></div>
+            <div class="mono" style="font-weight:700;" title="总耗时 ${fmtMs(m.total_ms)}${spreadTip}">${fmtMs(m.total_ms)}${r.total_rounds > 1 ? ` <span class="pill ${r.failed_rounds ? "amber" : ""}">${r.failed_rounds ? `${r.rounds_count}/${r.total_rounds}轮` : `${r.rounds_count}轮`}</span>` : ""}${truncTag}${retryTag}</div>
+            <div class="wf-track" title="首字 ${fmtMs(m.ttft_ms)} + 思考 ${fmtMs(thinkMs)} + 正文生成 ${fmtMs(visGenMs)}">
+              <div class="wf-ttft" style="width:${w1.toFixed(1)}%"></div>
+              ${w2 > 0.3 ? `<div class="wf-think" style="width:${w2.toFixed(1)}%"></div>` : ""}
+              <div class="wf-gen" style="width:${w3.toFixed(1)}%"></div>
             </div>`;
         } else if (r && !r.ok && r.total_ms) {
           totalHtml = `<div class="mono" style="color:var(--red);">${fmtMs(r.total_ms)}</div>`;
@@ -2153,49 +2567,72 @@
           tpsHtml = `<div class="mono" style="color:var(--accent);font-weight:700;" data-live-tps="${esc(p.id)}">${fmtTps(ls.live_tps)}</div><div class="sub-val">实时</div>`;
         } else if (r && r.ok) {
           const m = r.metrics;
-          const w = Math.max(6, Math.round((m.output_tps / maxTps) * 100));
+          const w = Math.max(6, Math.min(100, Math.round((m.output_tps / maxTps) * 100)));
+          const rs = r.round_summary || {};
           const methodTip = m.fake_stream
-            ? "⚠ 疑似假流式(整包缓冲)，已回退为端到端 TPS"
-            : (m.hidden_reasoning ? "扣除隐藏思考时间后的纯可见输出 TPS" : "基于首字至末字流式解码跨度精确计算");
+            ? `⚠ 疑似假流式(${m.fake_stream_reason || "缓冲整包"})，已回退为端到端 TPS`
+            : (m.tps_method === "visible_decode_streamed"
+              ? "剔除流式思考耗时后的纯可见输出 TPS"
+              : (m.hidden_reasoning ? "扣除隐藏思考时间后的纯可见输出 TPS" : "基于首字至末字流式解码跨度计算"));
+          const steadyHint = typeof m.steady_tps === "number" ? ` · 去首块稳态 ${fmtTps(m.steady_tps)}` : "";
+          const anomTag = m.usage_anomaly ? ` <span class="pill amber" style="font-size:10px;padding:0 4px;" title="Usage 统计异常: ${esc(m.usage_anomaly)}">口径异常</span>` : "";
+          const fakeLabel = (r.rounds_count > 1 && rs.has_fake_stream && !rs.all_fake_stream)
+            ? `含假流式(${rs.fake_stream_rounds}/${r.rounds_count})`
+            : "假流式";
+          const fakeTag = m.fake_stream ? ` <span class="pill amber" style="font-size:10px;padding:0 5px;">${fakeLabel}</span>` : "";
           tpsHtml = `
-            <div class="mono" style="font-weight:700;" title="${methodTip} · 可见 ${fmtTps(m.visible_tps)} · 含思考总 ${fmtTps(m.total_gen_tps)} · 端到端 ${fmtTps(m.e2e_tps)}">${fmtTps(m.output_tps)}${m.fake_stream ? ` <span class="pill amber" style="font-size:10px;padding:0 5px;">假流式</span>` : ""}</div>
+            <div class="mono" style="font-weight:700;" title="${methodTip}${steadyHint} · 可见 ${fmtTps(m.visible_tps)} · 含思考总 ${fmtTps(m.total_gen_tps)} · 端到端 ${fmtTps(m.e2e_tps)}">${fmtTps(m.output_tps)}${fakeTag}${anomTag}</div>
             <div class="tps-track"><div class="tps-fill" style="width:${w}%"></div></div>
-            <div class="sub-val mono">${m.visible_tokens || m.output_tokens} tok${m.reasoning_tokens ? ` + 思${m.reasoning_tokens}` : ""} (${m.token_source === "usage" ? "精确" : "估算"})</div>`;
+            <div class="sub-val mono">${m.visible_tokens ?? m.output_tokens} tok${m.reasoning_tokens ? ` + 思${m.reasoning_tokens}` : ""} (${m.token_source === "usage" ? "精确" : "估算"})</div>`;
         }
 
         // Fingerprint verdict cell (clean, 2 lines max!)
         let fpHtml = `<span style="color:var(--text-muted);">-</span>`;
         if (r && r.ok) {
           const fp = r.fingerprint;
+          const rs = r.round_summary || {};
           const c = hashColor(fp.protocol_hash);
-          const mt = state.mtResults[p.id];
+          const mt = getActiveMtResult(p.id);
           const svgMeta = getSvgMeta(r);
           const sim = baseRes && baseRes.ok ? (isBase ? { isBase: true } : computeOverallSimilarity(baseRes, r)) : null;
 
           let primaryBadge = "";
           if (svgMeta) {
-            primaryBadge = `<span class="pill ${svgMeta.tier_class} svg-jump-pill" data-svg-pid="${esc(p.id)}" onclick="event.stopPropagation()" title="点击放大查看鹈鹕 SVG 作品（${svgMeta.primitives}图元 / ${svgMeta.paths}路径 / ${svgMeta.curves}曲线）">🐦 ${svgMeta.score}分 · ${esc(svgMeta.tier)}</span>`;
+            primaryBadge = svgMeta.score !== null
+              ? `<span class="pill ${svgMeta.tier_class} svg-jump-pill" data-svg-pid="${esc(p.id)}" onclick="event.stopPropagation()" title="点击放大查看鹈鹕 SVG 作品（${svgMeta.primitives}图元 / ${svgMeta.paths}路径 / ${svgMeta.curves}曲线）">🐦 ${svgMeta.score}分 · ${esc(svgMeta.tier)}</span>`
+              : `<span class="pill ${svgMeta.tier_class} svg-jump-pill" data-svg-pid="${esc(p.id)}" onclick="event.stopPropagation()">🐦 ${esc(svgMeta.tier)}</span>`;
           } else if (mt) {
             primaryBadge = `<span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>`;
             if (mt.custom_match) {
-              primaryBadge += ` <span class="pill ${mt.custom_match.js_pct >= 74 ? "green" : "amber"}" title="与你录入的本地官方基准库 ${esc(mt.custom_match.model_id)} 的 355 维数字分布 JS 相似度">本地官方库 JS ${mt.custom_match.js_pct}%</span>`;
+              const cm = mt.custom_match;
+              const cmLabel = cm.exact_name
+                ? `参考JS ${cm.js_pct}%${cm.low_sample ? "·少" : ""}`
+                : `异名参考 ${cm.model_id} JS ${cm.js_pct}%`;
+              primaryBadge += ` <span class="pill ${cm.exact_name ? "" : "amber"}" title="对比本地自建库 ${esc(cm.model_id)}（${cm.sample_rounds}轮/${cm.total_numbers}数 vs 当前${cm.usable_numbers}数）。注意：JS 相似度高度依赖样本量，仅作参考，不可用固定阈值判真伪。">${esc(cmLabel)}</span>`;
             }
           } else if (sim?.isBase) {
             primaryBadge = `<span class="pill accent">★ 官方/参考基准</span>`;
+          } else if (sim?.incompatible) {
+            primaryBadge = `<span class="pill" title="当前厂商与基准使用的探针不同，无法直接比较相似度">探针不同 · 不可比</span>`;
+          } else if (sim && sim.combined !== null) {
+            const weakSim = sim.protoConfidence === "low";
+            primaryBadge = `<span class="pill ${weakSim ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}" title="协议 ${sim.proto}% (${weakSim ? "弱置信·缺少关键元数据" : sim.protoConfidence}) · ${sim.metricLabel} ${sim.text}%">与基准相似 ${sim.combined}%${weakSim ? "·弱" : ""}</span>`;
           } else if (sim) {
-            primaryBadge = `<span class="pill ${sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red"}" title="协议 ${sim.proto}% · ${sim.metricLabel} ${sim.text}%">与基准相似 ${sim.combined}%</span>`;
+            primaryBadge = `<span class="pill" title="协议 ${sim.proto}%">${esc(sim.metricLabel)}</span>`;
           }
           if (!svgMeta && !mt && fp.checks_total > 0) {
-            const allPass = fp.checks_passed === fp.checks_total;
+            const allPass = fp.checks_passed === fp.checks_total && !rs.has_check_failure;
             const chkCls = allPass ? "green" : (fp.checks_passed === 0 ? "red" : "amber");
-            primaryBadge += ` <span class="pill ${chkCls}" title="探针精确校验通过项">${allPass ? "✓" : "⚠"} 校验 ${fp.checks_passed}/${fp.checks_total}</span>`;
+            primaryBadge += ` <span class="pill ${chkCls}" title="探针精确校验通过项">${allPass ? "✓" : "⚠"} 校验 ${fp.checks_passed}/${fp.checks_total}${rs.has_check_failure && fp.checks_passed === fp.checks_total ? "(他轮有失败)" : ""}</span>`;
           }
+          if (rs.has_model_drift) primaryBadge += ` <span class="pill red" title="多轮实返模型不一致或漂移: ${esc((rs.returned_models || []).join(", "))}">轮询漂移</span>`;
+          if (rs.has_hash_drift) primaryBadge += ` <span class="pill amber" title="多轮协议指纹哈希不一致: ${esc((rs.protocol_hashes || []).join(", "))}">多簇</span>`;
 
           const pop = fp.edge_pop ? `CF·${fp.edge_pop}` : (fp.server_family !== "unknown" ? fp.server_family : "");
           fpHtml = `
             <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">${primaryBadge}</div>
             <div class="sub-val mono" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:4px;">
-              <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};">#${esc(fp.protocol_hash)}</span>
+              <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};" title="${fp.hash_confidence === "low" ? "弱指纹：缺少实返模型名与 ID 样式，仅作参考" : "上游协议指纹哈希"}">#${esc(fp.protocol_hash)}${fp.hash_confidence === "low" ? "·弱" : ""}</span>
               ${svgMeta ? `<span>${svgMeta.primitives}图元/${svgMeta.paths}路径</span>` : ""}
               ${pop ? `<span>${esc(pop)}</span>` : ""}
               ${fp.id_style ? `<span>${esc(fp.id_style)}</span>` : ""}
@@ -2301,14 +2738,14 @@
     // ===================== Pelican SVG Gallery & Lightbox =====================
     function getSvgEntries() {
       const items = [];
-      const isPelicanRunning = $("selProbe")?.value === "pelican_svg";
+      const isPelicanRunning = isPelicanProbe($("selProbe")?.value);
       for (const p of state.providers) {
         const r = state.results[p.id];
         const ls = state.liveState[p.id] || {};
         const svgMeta = r?.ok ? getSvgMeta(r) : null;
         if (svgMeta) {
           items.push({ provider: p, result: r, live: ls, svgMeta, extracted: extractSanitizedSvg(r.output_text || "") });
-        } else if (r && !r.ok && r.probe_id === "pelican_svg") {
+        } else if (r && !r.ok && isPelicanProbe(r.probe_id)) {
           items.push({ provider: p, result: r, live: ls, svgMeta: null, extracted: null });
         } else if (isPelicanRunning && ["running", "queued"].includes(ls.status)) {
           items.push({ provider: p, result: null, live: ls, svgMeta: null, extracted: null });
@@ -2373,8 +2810,10 @@
         badge.style.display = validSvgCount > 0 ? "inline-flex" : "none";
         badge.textContent = String(validSvgCount);
       }
+      const hasStaticSvg = ordered.some(e => e.result?.probe_id === "pelican_svg");
+      const hasAnimSvg = ordered.some(e => e.result?.probe_id === "pelican_svg_anim");
       if (countPill) {
-        countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "");
+        countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "") + (hasStaticSvg && hasAnimSvg ? " · 混含静态与动态" : "");
       }
       if ($("blindModeBanner")) $("blindModeBanner").style.display = state.svgBlind ? "flex" : "none";
       if ($("btnToggleBlind")) {
@@ -2417,14 +2856,22 @@
         } else if (r && !r.ok) {
           rightPill = `<span class="pill red">${esc(r.error_tag || "失败")}</span>`;
           stageHtml = `<div class="svg-stage ${bgCls}"><div class="svg-stage-err">❌ 生成失败<div style="margin-top:4px;font-size:11px;color:var(--text-dim);word-break:break-word;">${esc((r.error || "").slice(0, 160))}</div></div></div>`;
-          footHtml = `<div class="svg-meta-row"><span>耗时 ${fmtMs(r.total_ms)}</span><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">▶ 重测</button></div>`;
+          footHtml = `<div class="svg-meta-row"><span>耗时 ${fmtMs(r.total_ms)}</span><span style="display:flex;gap:4px;"><button class="btn sm btn-svg-detail" data-pid="${esc(p.id)}">详情</button><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">▶ 重测</button></span></div>`;
         } else if (ext && meta) {
-          rightPill = `<span class="pill ${meta.tier_class}">${meta.score}分 · ${esc(meta.tier)}</span>`;
+          rightPill = meta.score !== null
+            ? `<span class="pill ${meta.tier_class}">${meta.score}分 · ${esc(meta.tier)}</span>`
+            : `<span class="pill ${meta.tier_class}">${esc(meta.tier)}</span>`;
           stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" data-pid="${esc(p.id)}" title="点击放大并与基准并排对比"><img src="${ext.dataUri}" alt="${esc(titleText)} 鹈鹕骑车 SVG" /></div>`;
           const m = r.metrics;
+          const animTag = meta.has_animation
+            ? ` · 🎬${meta.anim_count}动画`
+            : (r.probe_id === "pelican_svg_anim" ? " · 静态" : "");
+          const scriptWarn = (meta.has_script || ext.hadScript)
+            ? ` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="画廊为防 XSS 会剥离 <script>，JS 动画不会播放">⚠含脚本已剥离</span>`
+            : "";
           footHtml = `
             <div class="svg-meta-row mono">
-              <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}</span>
+              <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}${animTag}${scriptWarn}</span>
               <span>${(meta.byte_len / 1024).toFixed(1)} KB</span>
             </div>
             <div class="svg-meta-row">
@@ -2461,7 +2908,8 @@
       grid.querySelectorAll(".btn-svg-dl").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); downloadSvgForProvider(el.dataset.pid); }));
       grid.querySelectorAll(".btn-svg-retest").forEach(el => el.addEventListener("click", (e) => {
         e.stopPropagation();
-        applyPreset("pelican");
+        const prevProbe = state.results[el.dataset.pid]?.probe_id;
+        applyPreset(prevProbe === "pelican_svg_anim" ? "pelican_anim" : "pelican");
         testProvider(el.dataset.pid, 1, false);
       }));
       grid.querySelectorAll(".btn-svg-detail").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); openDrawer(el.dataset.pid); }));
@@ -2537,7 +2985,7 @@
             <img src="${x.dataUri}" alt="${esc(name)}" />
           </div>
           <div class="mono" style="font-size:11.5px;color:var(--text-dim);margin-top:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-            <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}</span>
+            <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}${(mt.has_script || x.hadScript) ? " · ⚠含脚本已剥离" : ""}</span>
             <span>首字 ${fmtMs(m.ttft_ms)} · 总 ${fmtMs(m.total_ms)} · ${fmtTps(m.output_tps)}</span>
           </div>
         </div>`;
@@ -2562,22 +3010,37 @@
 
     function renderCharts() {
       const oks = Object.values(state.results).filter(r => r.ok);
+      const warnBar = $("chartWarningBar");
       if (!oks.length) {
+        if (warnBar) warnBar.style.display = "none";
         $("latencyChart").innerHTML = `<div class="empty-state">完成测速后自动生成延迟对比图</div>`;
         $("tpsChart").innerHTML = `<div class="empty-state">完成测速后自动生成 TPS 排行榜</div>`;
         return;
+      }
+      if (warnBar) {
+        const warns = [];
+        const probeInfo = getDominantProbeInfo(oks);
+        if (probeInfo.mixed) warns.push(`⚠ 当前结果混含不同探针（${probeInfo.probeIds.join(" / ")}），耗时与 TPS 不直接可比`);
+        if (oks.some(r => r.metrics.fake_stream)) warns.push("含假流式厂商（TPS 已标注）");
+        if (oks.some(r => r.metrics.token_source !== "usage")) warns.push("含估算 Token 厂商");
+        if (warns.length) { warnBar.style.display = "block"; warnBar.textContent = warns.join(" · "); }
+        else { warnBar.style.display = "none"; }
       }
       const byTot = [...oks].sort((a, b) => a.metrics.total_ms - b.metrics.total_ms);
       const maxTot = Math.max(1, ...byTot.map(r => r.metrics.total_ms));
       $("latencyChart").innerHTML = byTot.map(r => {
         const m = r.metrics;
-        const w1 = Math.max(2, (m.ttft_ms / maxTot) * 100);
-        const w2 = Math.max(2, (m.gen_ms / maxTot) * 100);
+        const thinkMs = m.thinking_ms ?? Math.max(0, (m.first_text_ms ?? m.ttft_ms) - m.ttft_ms);
+        const visGenMs = m.visible_gen_ms ?? Math.max(0, m.total_ms - m.ttft_ms - thinkMs);
+        const w1 = (m.ttft_ms / maxTot) * 100;
+        const w2 = (thinkMs / maxTot) * 100;
+        const w3 = (visGenMs / maxTot) * 100;
         return `<div class="bar-row">
-          <div class="bar-label" title="${esc(r.provider_name)}">${esc(r.provider_name)}</div>
-          <div class="bar-rail" title="首字 ${fmtMs(m.ttft_ms)} + 生成 ${fmtMs(m.gen_ms)}">
+          <div class="bar-label" title="${esc(r.provider_name)} · ${esc(r.probe_id || "")}">${esc(r.provider_name)}</div>
+          <div class="bar-rail" title="首字 ${fmtMs(m.ttft_ms)} + 思考 ${fmtMs(thinkMs)} + 正文生成 ${fmtMs(visGenMs)}">
             <div class="bar-seg-ttft" style="width:${w1.toFixed(1)}%">${w1 > 15 ? fmtMs(m.ttft_ms) : ""}</div>
-            <div class="bar-seg-gen" style="width:${w2.toFixed(1)}%">${w2 > 15 ? fmtMs(m.gen_ms) : ""}</div>
+            ${w2 > 0.4 ? `<div class="bar-seg-think" style="width:${w2.toFixed(1)}%">${w2 > 15 ? fmtMs(thinkMs) : ""}</div>` : ""}
+            <div class="bar-seg-gen" style="width:${w3.toFixed(1)}%">${w3 > 15 ? fmtMs(visGenMs) : ""}</div>
           </div>
           <div class="bar-val">${fmtMs(m.total_ms)}</div>
         </div>`;
@@ -2587,19 +3050,22 @@
       const maxTps = Math.max(1, ...byTps.map(r => r.metrics.output_tps));
       $("tpsChart").innerHTML = byTps.map(r => {
         const m = r.metrics;
-        const w = Math.max(3, (m.output_tps / maxTps) * 100);
+        const w = Math.max(2, Math.min(100, (m.output_tps / maxTps) * 100));
+        const tag = m.fake_stream ? " 假" : (m.token_source !== "usage" ? " 估" : "");
         return `<div class="bar-row">
-          <div class="bar-label" title="${esc(r.provider_name)}">${esc(r.provider_name)}</div>
+          <div class="bar-label" title="${esc(r.provider_name)} · ${esc(m.tps_method || "")}">${esc(r.provider_name)}${tag ? `<span style="color:var(--amber);font-size:10px;">${tag}</span>` : ""}</div>
           <div class="bar-rail"><div class="bar-seg-tps" style="width:${w.toFixed(1)}%"></div></div>
-          <div class="bar-val" style="color:var(--green);">${fmtTps(m.output_tps)}</div>
+          <div class="bar-val" style="color:${m.fake_stream ? "var(--amber)" : "var(--green)"};">${fmtTps(m.output_tps)}</div>
         </div>`;
       }).join("");
     }
 
     function renderFingerprintTab() {
-      // ModelTrace cards
+      // ModelTrace cards (only active results matching each provider's current probe_id)
       const mtBox = $("mtAttributionContainer");
-      const mtEntries = Object.entries(state.mtResults);
+      const mtEntries = Object.keys(state.mtResults)
+        .map(pid => [pid, getActiveMtResult(pid)])
+        .filter(([, mt]) => Boolean(mt));
       if (!mtEntries.length) {
         mtBox.innerHTML = `<div class="empty-state">点击顶部「🧬 ModelTrace 深度验真」运行后，此处展示每个厂商的官方库开集归因与防调包判定</div>`;
       } else {
@@ -2609,15 +3075,19 @@
           const gptPct = Math.round(((mt.family_probabilities || []).find(f => f.family === "gpt")?.probability || 0) * 100);
           const claudePct = Math.round(((mt.family_probabilities || []).find(f => f.family === "claude")?.probability || 0) * 100);
           const uPct = Math.round((mt.unknown_probability || 0) * 100);
+          const cmNote = mt.custom_match
+            ? `<div class="mono" style="font-size:10.5px;color:var(--text-muted);margin-bottom:6px;">本地库(${esc(mt.custom_match.model_id)} · ${mt.custom_match.sample_rounds}轮/${mt.custom_match.total_numbers}数): JS ${mt.custom_match.js_pct}%${mt.custom_match.exact_name ? "" : "（异名参考）"}${mt.custom_match.low_sample ? " · 样本偏少" : ""} · 仅供参考</div>`
+            : "";
           return `<div class="cluster-box">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
               <strong>${esc(prov?.name || pid)}</strong>
-              <span class="pill">${mt.used_outputs}轮 · ${mt.total_valid_numbers}数</span>
+              <span class="pill" title="${mt.dropped_rounds ? `另有 ${mt.dropped_rounds} 轮因数字不足被剔除，未计入有效数` : "全部轮次均参与归因"}">${mt.used_outputs}轮 · ${mt.total_valid_numbers}有效数${mt.dropped_rounds ? ` (剔${mt.dropped_rounds}轮)` : ""}</span>
             </div>
             <div style="margin-bottom:7px;"><span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span></div>
-            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:7px;">
-              声称: <b style="color:var(--text);">${esc(mt.claimed_model)}</b> · GPT <b>${gptPct}%</b> / Claude <b>${claudePct}%</b> / pU <b>${uPct}%</b>
+            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:5px;">
+              声称: <b style="color:var(--text);">${esc(mt.claimed_model)}</b>${mt.returned_model ? ` · 实返: <b>${esc(mt.returned_model)}</b>` : ""} · GPT <b>${gptPct}%</b> / Claude <b>${claudePct}%</b> / pU <b>${uPct}%</b>
             </div>
+            ${cmNote}
             ${top4.map(c => {
               const p = (c.probability || 0) * 100;
               return `<div class="mt-bar-row">
@@ -2638,25 +3108,29 @@
         return;
       }
 
-      // Protocol Clusters
+      // Protocol Clusters (aggregate metadata across all members and flag weak fingerprints)
       const groups = {};
       for (const r of oks) {
         const h = r.fingerprint?.protocol_hash || "UNKNOWN";
         (groups[h] = groups[h] || []).push(r);
       }
       $("clusterContainer").innerHTML = `<div class="cluster-grid">` + Object.entries(groups).map(([hash, items]) => {
-        const c = hashColor(hash), fp = items[0].fingerprint;
+        const c = hashColor(hash);
+        const retModels = [...new Set(items.map(it => it.returned_model || "-"))];
+        const idStyles = [...new Set(items.map(it => it.fingerprint?.id_style || "-"))];
+        const gateways = [...new Set(items.map(it => `${it.fingerprint?.server_family || "unknown"}${it.fingerprint?.edge_pop ? "(CF·" + it.fingerprint.edge_pop + ")" : ""}`))];
+        const isWeak = items.every(it => it.fingerprint?.hash_confidence === "low");
         return `<div class="cluster-box">
-          <div style="display:flex;justify-content:space-between;margin-bottom:7px;">
-            <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};">#${esc(hash)}</span>
-            <span class="pill">${items.length} 家同源</span>
+          <div style="display:flex;justify-content:space-between;margin-bottom:7px;gap:6px;flex-wrap:wrap;">
+            <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};">#${esc(hash)}${isWeak ? "·弱" : ""}</span>
+            <span class="pill ${isWeak ? "amber" : ""}">${isWeak ? `${items.length} 家（弱指纹·不可判同源）` : `${items.length} 家同源`}</span>
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:7px;">
             ${items.map(it => `<span class="pill accent">${esc(it.provider_name)}</span>`).join("")}
           </div>
           <div class="mono" style="font-size:11px;color:var(--text-dim);line-height:1.65;">
-            <div>实返模型: <b style="color:var(--text);">${esc(items[0].returned_model || "-")}</b></div>
-            <div>ID 样式: ${esc(fp.id_style)} · 网关: ${esc(fp.server_family)} ${fp.edge_pop ? `(CF·${fp.edge_pop})` : ""}</div>
+            <div>实返模型: <b style="color:var(--text);">${esc(retModels.join(" / "))}</b></div>
+            <div>ID 样式: ${esc(idStyles.join(" / "))} · 网关: ${esc(gateways.join(" / "))}</div>
           </div>
         </div>`;
       }).join("") + `</div>`;
@@ -2686,10 +3160,15 @@
               html += `<td><div class="matrix-cell" style="background:var(--bg-input);color:var(--text-muted);">100%</div></td>`;
             } else {
               const sim = computeOverallSimilarity(row, col);
-              const pct = sim.combined;
-              const bg = pct >= 85 ? "rgba(34,197,94,0.24)" : pct >= 70 ? "rgba(56,189,248,0.20)" : pct >= 50 ? "rgba(245,158,11,0.22)" : "rgba(239,68,68,0.22)";
-              const fg = pct >= 85 ? "var(--green)" : pct >= 70 ? "var(--accent)" : pct >= 50 ? "var(--amber)" : "var(--red)";
-              html += `<td><div class="matrix-cell" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" style="background:${bg};color:${fg};" title="协议 ${sim.proto}% · ${sim.metricLabel} ${sim.text}%">${pct}%</div></td>`;
+              if (!sim || sim.combined === null) {
+                html += `<td><div class="matrix-cell" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" style="background:var(--bg-input);color:var(--text-muted);" title="协议 ${sim?.proto ?? "-"}% · ${esc(sim?.metricLabel || "不可比")}">N/A</div></td>`;
+              } else {
+                const pct = sim.combined;
+                const weak = sim.protoConfidence === "low";
+                const bg = weak ? "rgba(100,116,139,0.16)" : (pct >= 85 ? "rgba(34,197,94,0.24)" : pct >= 70 ? "rgba(56,189,248,0.20)" : pct >= 50 ? "rgba(245,158,11,0.22)" : "rgba(239,68,68,0.22)");
+                const fg = weak ? "var(--text-dim)" : (pct >= 85 ? "var(--green)" : pct >= 70 ? "var(--accent)" : pct >= 50 ? "var(--amber)" : "var(--red)");
+                html += `<td><div class="matrix-cell" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" style="background:${bg};color:${fg};" title="协议 ${sim.proto}% (${weak ? "弱置信" : sim.protoConfidence}) · ${sim.metricLabel} ${sim.text}%">${pct}%${weak ? "*" : ""}</div></td>`;
+              }
             }
           }
           html += `</tr>`;
@@ -2711,20 +3190,22 @@
       const a = state.results[state.diffA], b = state.results[state.diffB];
       if (!a?.ok || !b?.ok) { $("diffScoreBadges").innerHTML = ""; return; }
       const sim = computeOverallSimilarity(a, b);
-      $("diffScoreBadges").innerHTML = `
-        <span class="pill ${sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red"}">综合 ${sim.combined}%</span>
-        <span class="pill accent">协议 ${sim.proto}%</span>
-        <span class="pill purple">${sim.metricLabel} ${sim.text}%</span>`;
+      $("diffScoreBadges").innerHTML = sim.combined === null
+        ? `<span class="pill amber">${esc(sim.metricLabel)}</span><span class="pill accent">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`
+        : `<span class="pill ${sim.protoConfidence === "low" ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}">综合 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>
+           <span class="pill accent">协议 ${sim.proto}%</span>
+           <span class="pill purple">${sim.metricLabel} ${sim.text}%</span>`;
 
       const fa = a.fingerprint, fb = b.fingerprint, ma = a.metrics, mb = b.metrics;
       const rows = [
+        ["测试探针", a.probe_id || "-", b.probe_id || "-"],
         ["实返模型", a.returned_model || "-", b.returned_model || "-"],
-        ["协议哈希", "#" + fa.protocol_hash, "#" + fb.protocol_hash],
+        ["协议哈希", `#${fa.protocol_hash}${fa.hash_confidence === "low" ? "·弱" : ""}`, `#${fb.protocol_hash}${fb.hash_confidence === "low" ? "·弱" : ""}`],
         ["Response ID 样式", `${fa.id_style} (${fa.response_id})`, `${fb.id_style} (${fb.response_id})`, fa.id_style === fb.id_style],
         ["网关 / CF POP", `${fa.headers?.server || "-"} ${fa.edge_pop || ""}`, `${fb.headers?.server || "-"} ${fb.edge_pop || ""}`],
         ["SSE 事件序列", (fa.event_sequence || []).join(" → "), (fb.event_sequence || []).join(" → ")],
-        ["流式节奏 (块/均/抖动)", `${ma.chunk_count}块 · ${ma.avg_inter_ms}ms · σ=${ma.jitter_ms}ms`, `${mb.chunk_count}块 · ${mb.avg_inter_ms}ms · σ=${mb.jitter_ms}ms`, true],
-        ["首字 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, true],
+        ["流式节奏 (块/均/P95/抖动/峰值占比)", `${ma.chunk_count}块(${ma.cadence_source || "all"}) · ${ma.avg_inter_ms}ms · P95=${ma.p95_inter_ms}ms · σ=${ma.jitter_ms}ms · max=${Math.round((ma.max_chunk_share || 0) * 100)}%`, `${mb.chunk_count}块(${mb.cadence_source || "all"}) · ${mb.avg_inter_ms}ms · P95=${mb.p95_inter_ms}ms · σ=${mb.jitter_ms}ms · max=${Math.round((mb.max_chunk_share || 0) * 100)}%`, true],
+        ["首字 / 首可见 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.first_text_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.first_text_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, true],
       ];
       const { htmlA, htmlB } = buildHighlightDiff(a.output_text, b.output_text);
       $("diffDetailContainer").innerHTML = `
@@ -2759,7 +3240,7 @@
           const svgMeta = getSvgMeta(r);
           const svgExt = svgMeta ? extractSanitizedSvg(r.output_text || "") : null;
           badge = svgMeta
-            ? `<span class="pill ${svgMeta.tier_class}">🐦 ${svgMeta.score}分</span>`
+            ? `<span class="pill ${svgMeta.tier_class}">🐦 ${svgMeta.score !== null ? svgMeta.score + "分" : esc(svgMeta.tier)}</span>`
             : `<span class="pill green">#${esc(r.fingerprint.protocol_hash)}</span>`;
           body = svgExt
             ? `<div class="svg-stage bg-light btn-stream-svg" data-pid="${esc(p.id)}" style="aspect-ratio:16/10;border-radius:6px;margin-bottom:6px;"><img src="${svgExt.dataUri}" alt="SVG" /></div><div style="max-height:80px;overflow:auto;">${esc((r.output_text || "").slice(0, 300))}</div>`
@@ -2785,22 +3266,42 @@
       if (!r) return;
       state.drawerProviderId = providerId;
       $("drawerTitle").textContent = `${r.provider_name || providerId} · 诊断详情`;
-      const canEnroll = Boolean(r.ok && state.mtResults[providerId]);
+      const canEnroll = Boolean(r.ok && getActiveMtResult(providerId));
       $("btnDrawerEnroll").style.display = canEnroll ? "inline-flex" : "none";
       if (!r.ok) {
+        const extraDiag = [];
+        if (r.finish_reason) extraDiag.push(`<div class="kv-item"><div class="kv-k">结束原因</div><div class="kv-v">${esc(r.finish_reason)}</div></div>`);
+        if (r.output_tokens != null || r.reasoning_tokens != null) {
+          extraDiag.push(`<div class="kv-item"><div class="kv-k">Token (总出/思考)</div><div class="kv-v">${esc(r.output_tokens ?? "-")} / ${esc(r.reasoning_tokens ?? "-")}</div></div>`);
+        }
+        if (r.ignored_sse_chunks) extraDiag.push(`<div class="kv-item"><div class="kv-k">无法解析的 SSE 块</div><div class="kv-v">${esc(r.ignored_sse_chunks)}</div></div>`);
+        const hasEventCounts = r.event_counts && Object.keys(r.event_counts).length > 0;
+        const notesHtml = Array.isArray(r.fallback_notes) && r.fallback_notes.length
+          ? `<div style="font-size:12px;font-weight:700;margin-bottom:5px;">自动回退记录</div><div class="code-pane" style="margin-bottom:12px;">${esc(r.fallback_notes.join("\n"))}</div>`
+          : "";
+        const reasonHtml = r.reasoning_preview
+          ? `<div style="font-size:12px;font-weight:700;margin-bottom:5px;">思考内容片段</div><div class="code-pane" style="margin-bottom:12px;">${esc(r.reasoning_preview)}</div>`
+          : "";
+        const evHtml = hasEventCounts
+          ? `<div style="font-size:12px;font-weight:700;margin-bottom:5px;">SSE 事件统计</div><div class="code-pane" style="margin-bottom:12px;">${esc(JSON.stringify(r.event_counts, null, 2))}</div>`
+          : "";
         $("drawerBody").innerHTML = `
           <div class="kv-grid">
             <div class="kv-item"><div class="kv-k">错误分类</div><div class="kv-v" style="color:var(--red);">${esc(r.error_tag || "请求失败")}</div></div>
             <div class="kv-item"><div class="kv-k">HTTP 状态 / 耗时</div><div class="kv-v">${esc(r.http_status || "-")} / ${fmtMs(r.total_ms)}</div></div>
             ${r.requested_model ? `<div class="kv-item"><div class="kv-k">请求模型</div><div class="kv-v">${esc(r.requested_model)}</div></div>` : ""}
             <div class="kv-item" style="${r.requested_model ? "" : "grid-column:1/-1;"}"><div class="kv-k">请求地址</div><div class="kv-v">${esc(r.endpoint || "-")}</div></div>
+            ${extraDiag.join("")}
           </div>
           <div style="font-size:12px;font-weight:700;margin-bottom:5px;">原始报错</div>
           <div class="code-pane" style="color:var(--red);margin-bottom:12px;">${esc(r.error)}</div>
+          ${notesHtml}
+          ${reasonHtml}
+          ${evHtml}
           <div style="font-size:12px;font-weight:700;margin-bottom:5px;">HTTP 响应头</div>
           <div class="code-pane">${esc(JSON.stringify(r.headers || {}, null, 2))}</div>`;
       } else {
-        const m = r.metrics, fp = r.fingerprint, mt = state.mtResults[providerId];
+        const m = r.metrics, fp = r.fingerprint, mt = getActiveMtResult(providerId);
         const mtHtml = mt ? `
           <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
@@ -2835,13 +3336,16 @@
           <div class="kv-grid">
             <div class="kv-item"><div class="kv-k">请求 → 实返模型</div><div class="kv-v">${esc(r.requested_model)} → ${esc(r.returned_model || "-")}</div></div>
             <div class="kv-item"><div class="kv-k">协议指纹 / 文本哈希</div><div class="kv-v">#${esc(fp.protocol_hash)} / #${esc(fp.text_hash)}</div></div>
-            <div class="kv-item"><div class="kv-k">TTFB / 首字 TTFT / 首可见字</div><div class="kv-v">${fmtMs(m.ttfb_ms)} / ${fmtMs(m.ttft_ms)} / ${fmtMs(m.first_text_ms)}</div></div>
-            <div class="kv-item"><div class="kv-k">总耗时 / 生成耗时</div><div class="kv-v">${fmtMs(m.total_ms)} / ${fmtMs(m.gen_ms)}</div></div>
-            <div class="kv-item"><div class="kv-k">输出 TPS / 含思考总 / 端到端</div><div class="kv-v" style="color:var(--green);">${fmtTps(m.output_tps)} / ${fmtTps(m.total_gen_tps)} / ${fmtTps(m.e2e_tps)}</div></div>
-            <div class="kv-item"><div class="kv-k">TPS 统计口径 / 假流式检测</div><div class="kv-v">${m.tps_method === "visible_decode" ? "纯可见解码(扣隐藏思考)" : (m.tps_method === "e2e_fake_stream" ? "⚠ 假流式回退端到端" : "首字→末字精确解码")}</div></div>
-            <div class="kv-item"><div class="kv-k">Token (入/总出/可见/思考)</div><div class="kv-v">${m.input_tokens ?? "-"} / ${m.output_tokens} / ${m.visible_tokens ?? "-"} / ${m.reasoning_tokens ?? "-"} (${m.token_source})</div></div>
+            <div class="kv-item"><div class="kv-k">TTFB / 首字 / 思考 / 首可见</div><div class="kv-v">${fmtMs(m.ttfb_ms)} / ${fmtMs(m.ttft_ms)} / ${fmtMs(m.thinking_ms ?? 0)} / ${fmtMs(m.first_text_ms)}</div></div>
+            <div class="kv-item"><div class="kv-k">总耗时 / 正文生成 / 重试开销</div><div class="kv-v">${fmtMs(m.total_ms)} / ${fmtMs(m.visible_gen_ms ?? m.gen_ms)}${(m.retry_overhead_ms || 0) >= 1 ? ` / +${fmtMs(m.retry_overhead_ms)}` : ""}</div></div>
+            <div class="kv-item"><div class="kv-k">主 TPS / 稳态 / 含思考总 / 端到端</div><div class="kv-v" style="color:var(--green);">${fmtTps(m.output_tps)} / ${typeof m.steady_tps === "number" ? fmtTps(m.steady_tps) : "-"} / ${fmtTps(m.total_gen_tps)} / ${fmtTps(m.e2e_tps)}</div></div>
+            <div class="kv-item"><div class="kv-k">TPS 统计口径 / 假流式 / 异常</div><div class="kv-v">${m.tps_method === "visible_decode" ? "纯可见解码(扣隐藏思考)" : (m.tps_method === "visible_decode_streamed" ? "纯可见解码(扣流式思考)" : (m.tps_method === "visible_decode_mixed" ? "纯可见解码(多轮混合口径)" : (m.tps_method === "e2e_fake_stream" ? `⚠ 假流式回退端到端(${esc(m.fake_stream_reason || "-")})` : "首字→末字精确解码")))}${m.usage_anomaly ? ` · ⚠${esc(m.usage_anomaly)}` : ""}</div></div>
+            <div class="kv-item"><div class="kv-k">Token (入/总出/可见/思考/缓存)</div><div class="kv-v">${m.input_tokens ?? "-"} / ${m.output_tokens} / ${m.visible_tokens ?? "-"} / ${m.reasoning_tokens ?? "-"} / ${m.cached_tokens ?? "-"} (${m.token_source})</div></div>
             <div class="kv-item"><div class="kv-k">Response ID 样式</div><div class="kv-v">${esc(fp.id_style)} (${esc(fp.response_id || "-")})</div></div>
-            <div class="kv-item"><div class="kv-k">流式块 / 均值 / 抖动</div><div class="kv-v">${m.chunk_count}块 · ${m.avg_inter_ms}ms · σ=${m.jitter_ms}ms</div></div>
+            <div class="kv-item"><div class="kv-k">流式块 / 均 / P95 / 抖动 / 峰值占比</div><div class="kv-v">${m.chunk_count}块(${m.text_chunk_count ?? "-"}正文) · ${m.avg_inter_ms}ms · P95=${m.p95_inter_ms}ms · σ=${m.jitter_ms}ms · ${Math.round((m.max_chunk_share || 0) * 100)}%</div></div>
+            ${m.spread ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">多轮波动范围 (${r.rounds_count}/${r.total_rounds}轮成功)</div><div class="kv-v">TTFT ${fmtMs(m.spread.ttft_ms.min)}~${fmtMs(m.spread.ttft_ms.max)} (CV ${m.spread.ttft_ms.cv_pct}%) · 总耗时 ${fmtMs(m.spread.total_ms.min)}~${fmtMs(m.spread.total_ms.max)} (CV ${m.spread.total_ms.cv_pct}%) · TPS ${fmtTps(m.spread.output_tps.min)}~${fmtTps(m.spread.output_tps.max)} (CV ${m.spread.output_tps.cv_pct}%)</div></div>` : ""}
+            ${r.round_summary && (r.round_summary.has_model_drift || r.round_summary.has_hash_drift || r.round_summary.has_fake_stream || r.round_summary.has_check_failure) ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">跨轮次一致性告警</div><div class="kv-v" style="color:var(--amber);">${[r.round_summary.has_model_drift ? `模型漂移(${r.round_summary.returned_models.join(",")})` : "", r.round_summary.has_hash_drift ? `哈希变化(${r.round_summary.protocol_hashes.join(",")})` : "", r.round_summary.has_fake_stream ? "部分或全部轮次假流式" : "", r.round_summary.has_check_failure ? "部分轮次校验失败" : ""].filter(Boolean).join(" · ")}</div></div>` : ""}
+            ${(fp.finish_reason || (r.reasoning_effort_requested && r.reasoning_effort_requested !== r.reasoning_effort_sent) || (Array.isArray(r.fallback_notes) && r.fallback_notes.length)) ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">结束原因 / 推理参数 / 自动回退</div><div class="kv-v">${esc(fp.finish_reason || "-")}${r.reasoning_effort_requested ? ` · 推理(请求:${esc(r.reasoning_effort_requested)} / 实发:${esc(r.reasoning_effort_sent || "未透传")})` : ""}${Array.isArray(r.fallback_notes) && r.fallback_notes.length ? ` · ${esc(r.fallback_notes.join("；"))}` : ""}</div></div>` : ""}
             <div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">接口 &amp; 网关节点</div><div class="kv-v">${esc(r.endpoint)} · ${esc(fp.headers?.server || "-")} ${fp.edge_pop ? "(CF·" + fp.edge_pop + ")" : ""}</div></div>
           </div>
           ${checks ? `<div style="margin-bottom:10px;display:flex;gap:5px;flex-wrap:wrap;">${checks}</div>` : ""}
@@ -2884,11 +3388,22 @@
       if (!tested.length) { showToast("请先运行测速再导出报告。", "warn"); return; }
       const baseRes = state.results[getBaselineId()];
       const rows = tested.map(r => {
-        if (!r.ok) return `<tr><td><b>${esc(r.provider_name)}</b></td><td colspan="5" style="color:#ef4444;">${esc(r.error_tag || "失败")}: ${esc(r.error)}</td></tr>`;
-        const m = r.metrics, fp = r.fingerprint, mt = state.mtResults[r.provider_id], sm = getSvgMeta(r);
-        const sim = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? "★ 基准" : computeOverallSimilarity(baseRes, r).combined + "%") : "-";
-        const verdictTxt = sm ? `🐦 SVG ${sm.score}分 (${sm.tier})` : (mt ? mt.verdict_label : sim);
-        return `<tr><td><b>${esc(r.provider_name)}</b></td><td>${esc(r.requested_model)} → <b>${esc(r.returned_model || "-")}</b></td><td><b>${fmtMs(m.ttft_ms)}</b></td><td><b>${fmtMs(m.total_ms)}</b></td><td style="color:#22c55e;"><b>${fmtTps(m.output_tps)}</b></td><td><code>#${esc(fp.protocol_hash)}</code> · ${esc(verdictTxt)}</td></tr>`;
+        if (!r.ok) return `<tr><td><b>${esc(r.provider_name)}</b></td><td>${esc(r.probe_id || "-")}</td><td colspan="6" style="color:#ef4444;">${esc(r.error_tag || "失败")}: ${esc(r.error)}</td></tr>`;
+        const m = r.metrics, fp = r.fingerprint, mt = getActiveMtResult(r.provider_id), sm = getSvgMeta(r);
+        const simObj = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? null : computeOverallSimilarity(baseRes, r)) : null;
+        const sim = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? "★ 基准" : (simObj?.combined != null ? simObj.combined + "%" + (simObj.protoConfidence === "low" ? "(弱)" : "") : (simObj?.metricLabel || "-"))) : "-";
+        const verdictTxt = sm ? (sm.score !== null ? `🐦 SVG ${sm.score}分 (${sm.tier})` : `🐦 ${sm.tier}`) : (mt ? mt.verdict_label : sim);
+        const roundTxt = r.total_rounds > 1 ? `${r.rounds_count}/${r.total_rounds}轮` : "1轮";
+        const tpsNote = [
+          m.tps_method || "",
+          m.fake_stream ? (r.rounds_count > 1 && r.round_summary && !r.round_summary.all_fake_stream ? `含假流式(${r.round_summary.fake_stream_rounds}/${r.rounds_count})` : "假流式") : "",
+          r.fingerprint?.truncated ? "截断" : "",
+          m.usage_anomaly || "",
+          m.token_source === "usage" ? "精确" : "估算",
+          m.reasoning_tokens ? `思${m.reasoning_tokens}tok` : "",
+        ].filter(Boolean).join(" · ");
+        const spreadHtml = m.spread ? `<div style="font-size:11px;color:#94a5be;">${fmtMs(m.spread.total_ms.min)}~${fmtMs(m.spread.total_ms.max)} (CV ${m.spread.total_ms.cv_pct}%)</div>` : "";
+        return `<tr><td><b>${esc(r.provider_name)}</b></td><td>${esc(r.probe_id || "-")} / ${esc(roundTxt)}</td><td>${esc(r.requested_model)} → <b>${esc(r.returned_model || "未返回")}</b>${r.round_summary?.has_model_drift ? ` <span style="color:#ef4444;font-size:11px;">[漂移]</span>` : ""}</td><td><b>${fmtMs(m.ttft_ms)}</b>${(m.thinking_ms || 0) >= 200 ? `<div style="font-size:11px;color:#a78bfa;">可见 ${fmtMs(m.first_text_ms)}</div>` : ""}</td><td><b>${fmtMs(m.total_ms)}</b>${spreadHtml}</td><td style="color:${m.fake_stream ? "#f59e0b" : "#22c55e"};"><b>${fmtTps(m.output_tps)}</b><div style="font-size:11px;color:#94a5be;">${esc(tpsNote)}</div></td><td><code>#${esc(fp.protocol_hash)}${fp.hash_confidence === "low" ? "·弱" : ""}</code></td><td>${esc(verdictTxt)}</td></tr>`;
       }).join("");
       const svgCardsHtml = tested
         .filter(r => r.ok && extractSanitizedSvg(r.output_text || ""))
@@ -2898,11 +3413,11 @@
           return `<div style="background:#101723;border:1px solid #223047;border-radius:10px;overflow:hidden;">
             <div style="padding:9px 12px;border-bottom:1px solid #1a2536;display:flex;justify-content:space-between;align-items:center;">
               <div><b>${esc(r.provider_name)}</b><div style="font-size:11px;color:#94a5be;">${esc(r.returned_model || r.requested_model)}</div></div>
-              ${mt ? `<span style="font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(56,189,248,0.16);color:#38bdf8;">${mt.score}分 · ${esc(mt.tier)}</span>` : ""}
+              ${mt ? `<span style="font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(56,189,248,0.16);color:#38bdf8;">${mt.score !== null ? mt.score + "分 · " : ""}${esc(mt.tier)}</span>` : ""}
             </div>
             <div style="background:#fff;aspect-ratio:4/3;display:grid;place-items:center;padding:8px;"><img src="${ext.dataUri}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>
             <div style="padding:7px 12px;font-size:11px;color:#94a5be;display:flex;justify-content:space-between;">
-              <span>${mt ? `${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线` : ""}</span>
+              <span>${mt ? `${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}` : ""}</span>
               <span>首字 ${fmtMs(r.metrics.ttft_ms)} · 总 ${fmtMs(r.metrics.total_ms)}</span>
             </div>
           </div>`;
@@ -2910,7 +3425,7 @@
       const svgGallerySection = svgCardsHtml
         ? `<h3 style="margin:24px 0 12px;">🐦 鹈鹕骑车 SVG 视觉对比画廊</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">${svgCardsHtml}</div>`
         : "";
-      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(app)} 厂商测速报告</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#090d14;color:#edf2fa;padding:28px;max-width:1280px;margin:auto}table{width:100%;border-collapse:collapse;background:#101723;border:1px solid #223047;font-size:13px}th,td{padding:10px 12px;border-bottom:1px solid #1a2536;text-align:left}th{background:#0c121d;color:#94a5be}</style></head><body><h2>${esc(app)} 厂商延迟与指纹比对报告</h2><p style="color:#94a5be;font-size:12px;">时间: ${new Date().toLocaleString()} · 模式: ${esc(state.activePreset)} · 基准: ${esc(baseRes?.provider_name || "-")} · 无密钥脱敏版</p><table><thead><tr><th>厂商</th><th>模型</th><th>首字 TTFT</th><th>总耗时</th><th>输出 TPS</th><th>指纹 / 质量结论</th></tr></thead><tbody>${rows}</tbody></table>${svgGallerySection}</body></html>`;
+      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(app)} 厂商测速报告</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#090d14;color:#edf2fa;padding:28px;max-width:1280px;margin:auto}table{width:100%;border-collapse:collapse;background:#101723;border:1px solid #223047;font-size:13px}th,td{padding:10px 12px;border-bottom:1px solid #1a2536;text-align:left}th{background:#0c121d;color:#94a5be}</style></head><body><h2>${esc(app)} 厂商延迟与指纹比对报告</h2><p style="color:#94a5be;font-size:12px;">时间: ${new Date().toLocaleString()} · 模式: ${esc(state.activePreset)} · 基准: ${esc(baseRes?.provider_name || "-")} · 无密钥脱敏版</p><table><thead><tr><th>厂商</th><th>探针 / 轮次</th><th>模型</th><th>首字 TTFT</th><th>总耗时</th><th>输出 TPS &amp; 口径</th><th>协议哈希</th><th>指纹 / 质量结论</th></tr></thead><tbody>${rows}</tbody></table>${svgGallerySection}</body></html>`;
       downloadFile(`${app}-report-${new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")}.html`, html, "text/html;charset=utf-8");
     }
 
@@ -3065,6 +3580,10 @@
     });
     $("btnRunPelicanFromGallery").addEventListener("click", () => {
       applyPreset("pelican");
+      runBatch([...state.selectedIds]);
+    });
+    $("btnRunPelicanAnimFromGallery").addEventListener("click", () => {
+      applyPreset("pelican_anim");
       runBatch([...state.selectedIds]);
     });
     $("btnProgressToGallery").addEventListener("click", () => switchTab("svg"));

@@ -608,6 +608,785 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
                     self.assertFalse(reset_info["exists"])
                     self.assertEqual(reset_info["source"], "missing")
 
+    def test_messages_pelican_max_tokens_and_400_downgrade(self):
+        provider = dict(id="m-cap", name="m-cap", default_model="claude-sonnet-4-6", auth_type="api_key",
+                        base_url="https://example.invalid", wire_api="messages",
+                        has_credential=True, _secrets={"api_key": "dummy"})
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450"><circle cx="100" cy="100" r="30"/></svg>'
+        sse = (
+            'data: ' + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 10}}}) + '\n\n'
+            'data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": svg}}) + '\n\n'
+            'data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 25}}) + '\n\n'
+            'data: {"type": "message_stop"}\n\n'
+        ).encode()
+        seen_caps = []
+        chunks = iter([sse, b""])
+        err_resp = SimpleNamespace(
+            status=400, headers={},
+            read=lambda n=-1: b'{"error":{"message":"max_tokens exceeds model maximum allowed 8192"}}',
+            close=lambda: None, release_conn=lambda: None,
+        )
+        ok_resp = SimpleNamespace(
+            status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+            read1=lambda _, **kw: next(chunks), close=lambda: None, release_conn=lambda: None,
+        )
+
+        def fake_request(method, url, body=None, **kw):
+            payload = json.loads(body.decode("utf-8"))
+            seen_caps.append(payload.get("max_tokens"))
+            return err_resp if len(seen_caps) == 1 else ok_resp
+
+        res = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.side_effect = fake_request
+            server.run_provider_benchmark(provider, {"probe_id": "pelican_svg"}, res.append)
+        self.assertEqual(seen_caps, [16384, 8192])
+        done = res[-1]
+        self.assertEqual(done["type"], "done", done)
+        self.assertTrue(done["fingerprint"]["svg_meta"]["has_svg"])
+        self.assertEqual(done["fingerprint"]["finish_reason"], "end_turn")
+        self.assertTrue(any("8192" in n for n in done["fallback_notes"]))
+
+    def test_responses_completed_fallback_and_svg_normalization(self):
+        # Responses relay emits only response.completed with output[].content[].text
+        provider = dict(id="resp-fb", name="resp-fb", default_model="demo", auth_type="api_key",
+                        base_url="https://example.invalid", wire_api="responses",
+                        has_credential=True, _secrets={"api_key": "dummy"})
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450"><circle cx="200" cy="200" r="40"/></svg>'
+        ev = {
+            "type": "response.completed",
+            "response": {
+                "model": "demo",
+                "status": "completed",
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": svg}]}],
+                "usage": {"input_tokens": 5, "output_tokens": 30},
+            },
+        }
+        data = ("data: " + json.dumps(ev) + "\n\n").encode()
+        chunks = iter([data, b""])
+        resp = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                               read1=lambda _, **kw: next(chunks), release_conn=lambda: None)
+        res = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp
+            server.run_provider_benchmark(provider, {"probe_id": "pelican_svg"}, res.append)
+        done = res[-1]
+        self.assertEqual(done["type"], "done", done)
+        self.assertTrue(done["metrics"]["fake_stream"])
+        self.assertTrue(done["fingerprint"]["svg_meta"]["valid_xml"])
+        self.assertTrue(any("兜底" in n for n in done["fallback_notes"]))
+
+        # HTML-escaped SVG and svg: prefix normalization
+        esc_svg = "&lt;svg viewBox=&quot;0 0 600 450&quot;&gt;&lt;circle cx=&quot;50&quot; cy=&quot;50&quot; r=&quot;20&quot;/&gt;&lt;/svg&gt;"
+        esc_meta = server.extract_and_analyze_svg(esc_svg)
+        self.assertTrue(esc_meta["has_svg"], esc_meta)
+        self.assertTrue(esc_meta["valid_xml"], esc_meta)
+        self.assertEqual(esc_meta["normalized_from"], "html_escaped")
+
+        pfx_svg = '<svg:svg viewBox="0 0 600 450"><svg:circle cx="50" cy="50" r="20"/></svg:svg>'
+        pfx_meta = server.extract_and_analyze_svg(pfx_svg)
+        self.assertTrue(pfx_meta["has_svg"], pfx_meta)
+        self.assertTrue(pfx_meta["valid_xml"], pfx_meta)
+        self.assertEqual(pfx_meta["normalized_from"], "svg_prefix")
+
+        # Empty string gives explicit empty parse_error
+        empty_meta = server.extract_and_analyze_svg("")
+        self.assertFalse(empty_meta["has_svg"])
+        self.assertIn("空", empty_meta["parse_error"])
+
+    def test_cross_wire_concat_sse_and_empty_output_diagnostics(self):
+        # 1. Cross-wire: messages config receiving OpenAI choices SSE with list content blocks & no blank line separator
+        p_msg = dict(id="xw", name="xw", default_model="demo", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="messages",
+                     has_credential=True, _secrets={"api_key": "dummy"})
+        concat = (
+            'data: ' + json.dumps({"model": "demo", "choices": [{"delta": {"content": [{"type": "text", "text": "<svg viewBox=\"0 0 100 100\">"}]}}]}) + '\n'
+            'data: ' + json.dumps({"choices": [{"delta": {"content": "</svg>"}, "finish_reason": "stop"}], "usage": {"completion_tokens": 9}}) + '\n\n'
+        ).encode()
+        ch1 = iter([concat, b""])
+        r1 = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                             read1=lambda _, **kw: next(ch1), release_conn=lambda: None)
+        out1 = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = r1
+            server.run_provider_benchmark(p_msg, {"probe_id": "pelican_svg"}, out1.append)
+        d1 = out1[-1]
+        self.assertEqual(d1["type"], "done", d1)
+        self.assertEqual(d1["output_text"], '<svg viewBox="0 0 100 100"></svg>')
+        self.assertEqual(d1["fingerprint"]["finish_reason"], "stop")
+
+        # 2. Reasoning exhausts budget -> explicit error instead of fake "ok" with 0 B
+        think_sse = (
+            'data: ' + json.dumps({"type": "content_block_delta", "delta": {"thinking": "deep thinking"}}) + '\n\n'
+            'data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 16384}}) + '\n\n'
+            'data: {"type": "message_stop"}\n\n'
+        ).encode()
+        ch2 = iter([think_sse, b""])
+        r2 = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                             read1=lambda _, **kw: next(ch2), release_conn=lambda: None)
+        out2 = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = r2
+            server.run_provider_benchmark(p_msg, {"probe_id": "pelican_svg"}, out2.append)
+        e2 = out2[-1]
+        self.assertEqual(e2["type"], "error", e2)
+        self.assertEqual(e2["error_tag"], "思考耗尽额度")
+        self.assertEqual(e2["finish_reason"], "max_tokens")
+        self.assertIn("message_delta", e2["event_counts"])
+
+        # 3. Non-SSE chat JSON with list content blocks
+        p_chat = dict(id="ns", name="ns", default_model="demo", auth_type="api_key",
+                      base_url="https://example.invalid", wire_api="chat",
+                      has_credential=True, _secrets={"api_key": "dummy"})
+        body3 = json.dumps({
+            "model": "demo",
+            "choices": [{"finish_reason": "stop", "message": {"content": [{"type": "text", "text": "ok-list"}]}}],
+            "usage": {"completion_tokens": 4},
+        }).encode()
+        r3 = SimpleNamespace(status=200, headers={"Content-Type": "application/json"}, chunked=False,
+                             read=lambda: body3, release_conn=lambda: None)
+        out3 = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = r3
+            server.run_provider_benchmark(p_chat, {"probe_id": "speed_fast"}, out3.append)
+        d3 = out3[-1]
+        self.assertEqual(d3["type"], "done", d3)
+        self.assertEqual(d3["output_text"], "ok-list")
+
+        # 4. Refusal, tool call, and unrecognized SSE events
+        p_resp = dict(id="rf", name="rf", default_model="demo", auth_type="api_key",
+                      base_url="https://example.invalid", wire_api="responses",
+                      has_credential=True, _secrets={"api_key": "dummy"})
+        cases = [
+            ('data: ' + json.dumps({"type": "response.refusal.delta", "delta": "cannot draw"}) + '\n\n', "模型拒答/拦截"),
+            ('data: ' + json.dumps({"type": "response.output_item.added", "item": {"type": "function_call", "id": "fc_1"}}) + '\n\n', "触发工具调用"),
+            ('data: ' + json.dumps({"type": "custom.unknown.event"}) + '\n\n', "空输出/格式不兼容"),
+        ]
+        for payload_s, expected_tag in cases:
+            ch = iter([payload_s.encode(), b""])
+            rr = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                 read1=lambda _, **kw: next(ch), release_conn=lambda: None)
+            out = []
+            with patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.return_value = rr
+                server.run_provider_benchmark(p_resp, {"probe_id": "pelican_svg"}, out.append)
+            self.assertEqual(out[-1]["type"], "error", out[-1])
+            self.assertEqual(out[-1]["error_tag"], expected_tag, out[-1])
+
+
+    def test_animated_pelican_probe_scoring_and_script_detection(self):
+        base_svg_inner = """
+          <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#87ceeb"/><stop offset="100%" stop-color="#e0f2fe"/></linearGradient></defs>
+          <rect width="600" height="450" fill="url(#sky)"/>
+          <g id="bike">
+            <circle cx="180" cy="340" r="60" fill="none" stroke="#1e293b" stroke-width="8"/>
+            <circle cx="420" cy="340" r="60" fill="none" stroke="#1e293b" stroke-width="8"/>
+            <line x1="180" y1="280" x2="180" y2="400" stroke="#64748b"/>
+            <line x1="420" y1="280" x2="420" y2="400" stroke="#64748b"/>
+            <path d="M180 340 L280 250 L390 250 L420 340 Z" fill="none" stroke="#dc2626" stroke-width="6"/>
+            <path d="M280 250 L300 340 L180 340" fill="none" stroke="#b91c1c" stroke-width="5"/>
+            <ellipse cx="265" cy="242" rx="22" ry="7" fill="#0f172a"/>
+          </g>
+          <g id="pelican">
+            <path d="M220 230 C210 180 260 150 310 175 C350 195 340 245 280 250 Z" fill="#f8fafc" stroke="#334155" stroke-width="3"/>
+            <path d="M245 190 C270 175 305 182 325 205 C300 218 265 215 245 190 Z" fill="#cbd5e1" stroke="#475569" stroke-width="2"/>
+            <path d="M300 175 C310 140 330 120 355 125 C372 128 375 148 360 162 Z" fill="#ffffff" stroke="#334155" stroke-width="3"/>
+            <path d="M362 132 C410 128 455 136 472 146 C440 150 398 150 362 146 Z" fill="#f59e0b" stroke="#b45309" stroke-width="2"/>
+            <path d="M362 146 C395 148 438 148 468 148 C452 182 402 192 365 170 Z" fill="#fbbf24" stroke="#d97706" stroke-width="2"/>
+            <circle cx="352" cy="138" r="5" fill="#0f172a"/>
+            <path d="M285 250 Q295 295 305 335 Q318 338 326 332" fill="none" stroke="#ea580c" stroke-width="5"/>
+            <path d="M268 250 Q275 290 292 315 Q305 318 312 312" fill="none" stroke="#ea580c" stroke-width="5"/>
+            <path d="M318 190 Q365 202 428 214" fill="none" stroke="#e2e8f0" stroke-width="10"/>
+          </g>
+        """
+        smil_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450">' + base_svg_inner + (
+            '<animateTransform attributeName="transform" type="rotate" from="0 180 340" to="360 180 340" dur="1.2s" repeatCount="indefinite"/>'
+            '<animateTransform attributeName="transform" type="rotate" from="0 420 340" to="360 420 340" dur="1.2s" repeatCount="indefinite"/>'
+            '</svg>'
+        )
+        smil_meta = server.extract_and_analyze_svg(smil_svg, require_animation=True)
+        self.assertTrue(smil_meta["has_animation"], smil_meta)
+        self.assertEqual(smil_meta["smil_anims"], 2)
+        self.assertFalse(smil_meta["has_script"])
+        self.assertGreaterEqual(smil_meta["score"], 85, smil_meta)
+        checks = server.evaluate_probe_checks("pelican_svg_anim", smil_svg)
+        self.assertEqual(len(checks), 8, checks)
+        self.assertTrue(all(c["passed"] for c in checks), checks)
+
+        # Static SVG under pelican_svg_anim is capped at 65 and flagged as static
+        static_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450">' + base_svg_inner + '</svg>'
+        st_anim_meta = server.extract_and_analyze_svg(static_svg, require_animation=True)
+        self.assertFalse(st_anim_meta["has_animation"])
+        self.assertLessEqual(st_anim_meta["score"], 65)
+        self.assertIn("无动画", st_anim_meta["tier"])
+        st_plain_meta = server.extract_and_analyze_svg(static_svg, require_animation=False)
+        self.assertGreater(st_plain_meta["score"], 65)
+
+        # CSS @keyframes bound vs unbound
+        css_bound = '<svg viewBox="0 0 600 450"><style>@keyframes spin{to{transform:rotate(360deg)}} .w{animation:spin 1s linear infinite}</style><circle class="w" cx="100" cy="100" r="20"/></svg>'
+        self.assertTrue(server.extract_and_analyze_svg(css_bound, require_animation=True)["has_animation"])
+        css_unbound = '<svg viewBox="0 0 600 450"><style>@keyframes spin{to{transform:rotate(360deg)}}</style><circle cx="100" cy="100" r="20"/></svg>'
+        ub_meta = server.extract_and_analyze_svg(css_unbound, require_animation=True)
+        self.assertFalse(ub_meta["has_animation"])
+        self.assertEqual(ub_meta["css_keyframes"], 1)
+        ub_checks = server.evaluate_probe_checks("pelican_svg_anim", css_unbound)
+        self.assertTrue(any("未绑定" in c.get("detail", "") for c in ub_checks), ub_checks)
+
+        # Script detection flags warning
+        js_svg = '<svg viewBox="0 0 600 450"><circle cx="100" cy="100" r="20"/><script>console.log(1)</script></svg>'
+        js_checks = server.evaluate_probe_checks("pelican_svg_anim", js_svg)
+        self.assertTrue(any(c["name"] == "无 <script> 脚本" and not c["passed"] for c in js_checks), js_checks)
+
+        # run_provider_benchmark sends 16384 max_tokens for pelican_svg_anim on messages
+        provider = dict(id="anim1", name="anim1", default_model="claude-sonnet-4-6", auth_type="api_key",
+                        base_url="https://example.invalid", wire_api="messages",
+                        has_credential=True, _secrets={"api_key": "dummy"})
+        sse = (
+            'data: ' + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 8}}}) + '\n\n'
+            'data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": smil_svg}}) + '\n\n'
+            'data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 90}}) + '\n\n'
+            'data: {"type": "message_stop"}\n\n'
+        ).encode()
+        chunks = iter([sse, b""])
+        resp = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                               read1=lambda _, **kw: next(chunks), release_conn=lambda: None)
+        out = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp
+            server.run_provider_benchmark(provider, {"probe_id": "pelican_svg_anim"}, out.append)
+            sent_payload = json.loads(pool.request.call_args.kwargs["body"].decode("utf-8"))
+        self.assertEqual(sent_payload.get("max_tokens"), 16384)
+        self.assertTrue(out[-1]["fingerprint"]["svg_meta"]["has_animation"])
+
+
+    def test_accuracy_fixes_usage_probe_checks_and_fingerprint(self):
+        # 1. Chat stream_options include_usage + HTTP 400 fallback
+        p_chat = dict(id="so1", name="so1", default_model="demo", auth_type="api_key",
+                      base_url="https://example.invalid", wire_api="chat",
+                      has_credential=True, _secrets={"api_key": "dummy"})
+        sse_chat = (
+            'data: ' + json.dumps({"id": "chatcmpl_123456", "model": "demo", "choices": [{"delta": {"content": "hello"}}]}) + '\n\n'
+            'data: ' + json.dumps({
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 50,
+                    "prompt_tokens_details": {"cached_tokens": 4},
+                    "completion_tokens_details": {"reasoning_tokens": 30},
+                },
+            }) + '\n\n'
+        ).encode()
+        seen_opts = []
+        ch = iter([sse_chat, b""])
+        err_400 = SimpleNamespace(
+            status=400, headers={},
+            read=lambda n=-1: b'{"error":{"message":"Unknown parameter: stream_options"}}',
+            close=lambda: None, release_conn=lambda: None,
+        )
+        ok_200 = SimpleNamespace(
+            status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+            read1=lambda _, **kw: next(ch), close=lambda: None, release_conn=lambda: None,
+        )
+
+        def fake_req(method, url, body=None, **kw):
+            payload = json.loads(body.decode("utf-8"))
+            seen_opts.append("stream_options" in payload)
+            return err_400 if len(seen_opts) == 1 else ok_200
+
+        out = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.side_effect = fake_req
+            server.run_provider_benchmark(p_chat, {"probe_id": "speed_fast", "reasoning_effort": "low"}, out.append)
+        self.assertEqual(seen_opts, [True, False])
+        done = out[-1]
+        self.assertEqual(done["type"], "done", done)
+        self.assertTrue(done["metrics"]["hidden_reasoning"])
+        self.assertEqual(done["metrics"]["reasoning_tokens"], 30)
+        self.assertEqual(done["metrics"]["cached_tokens"], 4)
+        self.assertEqual(done["metrics"]["visible_tokens"], 20)
+        self.assertTrue(any("stream_options" in n for n in done["fallback_notes"]))
+        self.assertTrue(any("reasoning.effort" in n for n in done["fallback_notes"]))
+
+        # 2. estimate_tokens handles numeric sequences much closer to BPE
+        self.assertGreaterEqual(server.estimate_tokens("1 2 3 4 5 6 7 8 9 10"), 10)
+
+        # 3. parse_modeltrace_numbers strips sequential list prefixes
+        numbered = "\n".join(f"{i}. {200 + i}" for i in range(1, 6))
+        self.assertEqual(server.parse_modeltrace_numbers(numbered), [201, 202, 203, 204, 205])
+
+        # 4. model_match vendor_alias + protocol_hash ignores server_family + hash_confidence
+        def run_with_server(srv_hdr, req_model, ret_model, rid):
+            prov = dict(id="ph", name="ph", default_model=req_model, auth_type="api_key",
+                        base_url="https://example.invalid", wire_api="chat",
+                        has_credential=True, _secrets={"api_key": "dummy"})
+            ev = (
+                'data: ' + json.dumps({"id": rid, "model": ret_model, "choices": [{"delta": {"content": "hi"}}]}) + '\n\n'
+                'data: ' + json.dumps({"choices": [], "usage": {"completion_tokens": 3}}) + '\n\n'
+            ).encode()
+            cc = iter([ev, b""])
+            rr = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream", "Server": srv_hdr},
+                                 chunked=False, read1=lambda _, **kw: next(cc), release_conn=lambda: None)
+            res_l = []
+            with patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.return_value = rr
+                server.run_provider_benchmark(prov, {"probe_id": "speed_fast"}, res_l.append)
+            return res_l[-1]
+
+        r_cf = run_with_server("cloudflare", "openai/gpt-5.4", "gpt-5.4", "chatcmpl_abc123")
+        r_ng = run_with_server("nginx/1.24", "gpt-5.4", "gpt-5.4", "chatcmpl_abc123")
+        self.assertEqual(r_cf["model_match"], "vendor_alias")
+        self.assertEqual(r_cf["fingerprint"]["protocol_hash"], r_ng["fingerprint"]["protocol_hash"])
+        self.assertEqual(r_cf["fingerprint"]["hash_confidence"], "high")
+        r_low = run_with_server("nginx", "gpt-5.4", "", "")
+        self.assertEqual(r_low["fingerprint"]["hash_confidence"], "low")
+
+        # 5. modeltrace_v6 attaches expected_count
+        p_mt = dict(id="mt1", name="mt1", default_model="gpt-5.4", auth_type="api_key",
+                    base_url="https://example.invalid", wire_api="responses",
+                    has_credential=True, _secrets={"api_key": "dummy"})
+        mt_ev = (
+            'data: ' + json.dumps({"type": "response.output_text.delta", "delta": "12 34 56"}) + '\n\n'
+            'data: ' + json.dumps({"type": "response.completed", "response": {"model": "gpt-5.4", "usage": {"output_tokens": 6}}}) + '\n\n'
+        ).encode()
+        ch_mt = iter([mt_ev, b""])
+        rr_mt = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                read1=lambda _, **kw: next(ch_mt), release_conn=lambda: None)
+        out_mt = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = rr_mt
+            server.run_provider_benchmark(p_mt, {"probe_id": "modeltrace_v6"}, out_mt.append)
+        self.assertTrue(308 <= out_mt[-1]["expected_count"] <= 342, out_mt[-1]["expected_count"])
+
+        # 6. Tightened checks: fingerprint_std, speed_fast, identity_deep
+        fp_bad = "CALC: 135004\nREV: 6202-HCNEB-XEDOC\nFIB: 0,1,1,2,3,5,8,13,21,34,55\nSUMMARY: 只有一句\n多余说明"
+        fp_bad_map = {c["name"]: c["passed"] for c in server.evaluate_probe_checks("fingerprint_std", fp_bad)}
+        self.assertFalse(fp_bad_map["精确计算 (35004)"])
+        self.assertFalse(fp_bad_map["斐波那契前10项"])
+        self.assertFalse(fp_bad_map["4行格式遵循"])
+        self.assertFalse(fp_bad_map["SUMMARY 3句结构"])
+
+        fp_good = "CALC: 35004\nREV: 6202-HCNEB-XEDOC\nFIB: 0,1,1,2,3,5,8,13,21,34\nSUMMARY: 流式传输能够在模型生成初期立刻推送首个数据块以显著缩短等待体感;客户端在首包到达后即可开始逐字渐进渲染内容并稳定改善整体交互响应;相较于整包阻塞返回该方式可有效降低长回复场景下用户的中途中断概率。"
+        fp_good_checks = server.evaluate_probe_checks("fingerprint_std", fp_good)
+        self.assertTrue(all(c["passed"] for c in fp_good_checks), fp_good_checks)
+
+        sf_false = "使用 HTTP/1.1. 和 2.0，以及 12. 3. 4. 5. 6. 说明 dns tcp tls sse"
+        sf_map = {c["name"]: c["passed"] for c in server.evaluate_probe_checks("speed_fast", sf_false)}
+        self.assertFalse(sf_map["6条步骤完整度"])
+
+        id_bad = json.dumps({
+            "math": "3350",
+            "r_count": 6,
+            "sorted_versions": ["v0.9.9", "v1.2.9", "v1.2.10", "v1.10.2"],
+            "bug_line": "没有可变默认参数问题",
+            "style_sig": "太短",
+        }, ensure_ascii=False)
+        id_bad_map = {c["name"]: c["passed"] for c in server.evaluate_probe_checks("identity_deep", id_bad)}
+        self.assertFalse(id_bad_map["算术 (47*83-19*29=3350)"])
+        self.assertFalse(id_bad_map["可变默认参数缺陷识别"])
+        self.assertFalse(id_bad_map["style_sig 字数 (20-30字)"])
+
+        id_good = json.dumps({
+            "math": 3350,
+            "r_count": 6,
+            "sorted_versions": ["v0.9.9", "v1.2.9", "v1.2.10", "v1.10.2"],
+            "bug_line": "可变默认参数共享",
+            "style_sig": "以可控的低延迟换取敏锐交互体验，用高稳定性守住工程系统底线。",
+        }, ensure_ascii=False)
+        id_good_checks = server.evaluate_probe_checks("identity_deep", id_good)
+        self.assertTrue(all(c["passed"] for c in id_good_checks), id_good_checks)
+
+        # 7. Anthropic streamed reasoning splits visible_tokens & excludes thinking span
+        p_msg = dict(id="m-vis", name="m-vis", default_model="claude-sonnet-4-6", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="messages",
+                     has_credential=True, _secrets={"api_key": "dummy"})
+        m_chunks = [
+            ('data: ' + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 5}}}) + '\n\n').encode(),
+            ('data: ' + json.dumps({"type": "content_block_delta", "delta": {"thinking": "x" * 120}}) + '\n\n').encode(),
+            ('data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": "hello "}}) + '\n\n').encode(),
+            ('data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": "world!"}}) + '\n\n').encode(),
+            ('data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 40}}) + '\n\n').encode(),
+            b'data: {"type": "message_stop"}\n\n',
+            b'',
+        ]
+        idx_c = {"i": 0}
+        def slow_read1(_, **kw):
+            v = m_chunks[idx_c["i"]]
+            idx_c["i"] += 1
+            if idx_c["i"] == 3:
+                time.sleep(0.08)
+            elif idx_c["i"] == 4:
+                time.sleep(0.08)
+            return v
+        rr_m = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                               read1=slow_read1, release_conn=lambda: None)
+        out_m = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = rr_m
+            server.run_provider_benchmark(p_msg, {"probe_id": "speed_fast"}, out_m.append)
+        dm = out_m[-1]
+        self.assertEqual(dm["type"], "done", dm)
+        self.assertTrue(dm["metrics"]["streamed_reasoning"])
+        self.assertEqual(dm["metrics"]["tps_method"], "visible_decode_streamed")
+        self.assertLess(dm["metrics"]["visible_tokens"], dm["metrics"]["output_tokens"])
+
+
+    def test_statistics_audit_regressions(self):
+        # 1. classify_error: HTTP status >= 400 takes precedence over body keywords
+        self.assertEqual(server.classify_error(400, "reasoning parameter is not supported"), "参数/请求无效 (400)")
+        self.assertEqual(server.classify_error(400, "unknown field: timeout"), "参数/请求无效 (400)")
+        self.assertEqual(server.classify_error(400, "quota_id field invalid"), "参数/请求无效 (400)")
+        self.assertEqual(server.classify_error(504, "Gateway Timeout"), "请求超时 (504)")
+        self.assertEqual(server.classify_error(408, "Request Timeout"), "请求超时 (408)")
+        self.assertEqual(server.classify_error(400, "insufficient_quota: exceeded"), "余额/额度不足 (400)")
+
+        # 2. _is_dated_model_alias rejects distinct sibling/minor model versions
+        self.assertTrue(server._is_dated_model_alias("gpt-5.4", "gpt-5.4-2026-03-05"))
+        self.assertTrue(server._is_dated_model_alias("claude-haiku-4-5-20251001", "claude-haiku-4-5"))
+        self.assertTrue(server._is_dated_model_alias("gpt-5.4", "gpt-5.4-latest"))
+        self.assertFalse(server._is_dated_model_alias("claude-opus-5", "claude-opus-5-5"))
+        self.assertFalse(server._is_dated_model_alias("claude-sonnet-5", "claude-sonnet-5-5"))
+        self.assertFalse(server._is_dated_model_alias("gpt-6", "gpt-6-luna"))
+
+        # 3. _percentile_linear never swallows a 5% tail spike
+        self.assertAlmostEqual(server._percentile_linear([10.0] * 19 + [1000.0], 0.95), 59.5, places=1)
+        self.assertAlmostEqual(server._percentile_linear([10.0] * 38 + [1000.0, 1000.0], 0.95), 59.5, places=1)
+        self.assertAlmostEqual(server._percentile_linear([10.0] * 18 + [1000.0, 1000.0], 0.95), 1000.0, places=1)
+        self.assertAlmostEqual(server._percentile_linear([10.0] * 10 + [1000.0], 0.95), 505.0, places=1)
+
+        # 4. parse_modeltrace_numbers splits runs on out-of-range integers instead of stitching
+        self.assertEqual(server.parse_modeltrace_numbers("12, 400, 34, 56, 78"), [34, 56, 78])
+        self.assertEqual(server.parse_modeltrace_numbers("10, 0, 20, 30"), [20, 30])
+
+        # 5. Gemini thoughtsTokenCount is not double-counted when already inside candidatesTokenCount
+        _, _, u_std = server.adapters.gemini_chunk({
+            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 20, "thoughtsTokenCount": 30, "totalTokenCount": 60}
+        })
+        self.assertEqual(u_std["output_tokens"], 50)
+        _, _, u_dup = server.adapters.gemini_chunk({
+            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 50, "thoughtsTokenCount": 30, "totalTokenCount": 60}
+        })
+        self.assertEqual(u_dup["output_tokens"], 50)
+        gem_payload = server.adapters.payload_for("gemini", "gemini-2.5-pro", "sys", "hi", max_tokens=16384)
+        self.assertEqual(gem_payload["generationConfig"]["maxOutputTokens"], 16384)
+
+        # 6. Probe checks: Chinese inline ASCII terms, strict labels, SUMMARY length, punctuation-free style_sig
+        sf_cjk = server.evaluate_probe_checks(
+            "speed_fast",
+            "1. 客户端发起域名DNS解析获取目标服务器地址\n"
+            "2. 与目标主机完成三次TCP握手建立可靠字节通道\n"
+            "3. 执行TLS协商校验证书并完成加密会话密钥交换\n"
+            "4. 发送流式请求头并等待上游返回首个响应数据包\n"
+            "5. 解析SSE事件流并将到达的正文分块实时渐进渲染\n"
+            "6. 接收结束标记并关闭响应流同时汇总测速统计信息"
+        )
+        self.assertTrue(all(c["passed"] for c in sf_cjk), sf_cjk)
+        sf_five = {c["name"]: c["passed"] for c in server.evaluate_probe_checks("speed_fast", "1. DNS\n2. TCP\n3. TLS\n4. 首包\n5. SSE")}
+        self.assertFalse(sf_five["6条步骤完整度"])
+        fp_short_sum = {c["name"]: c["passed"] for c in server.evaluate_probe_checks(
+            "fingerprint_std",
+            "CALC: 35004\nREV: 6202-HCNEB-XEDOC\nFIB: 0,1,1,2,3,5,8,13,21,34\nSUMMARY: 短;短;短"
+        )}
+        self.assertFalse(fp_short_sum["SUMMARY 3句结构"])
+        fp_nolabel = {c["name"]: c["passed"] for c in server.evaluate_probe_checks("fingerprint_std", "答案是 35004")}
+        self.assertFalse(fp_nolabel["精确计算 (35004)"])
+        id_punct = {c["name"]: c["passed"] for c in server.evaluate_probe_checks(
+            "identity_deep",
+            json.dumps({
+                "math": 3350, "r_count": 6,
+                "sorted_versions": ["v0.9.9", "v1.2.9", "v1.2.10", "v1.10.2"],
+                "bug_line": "可变默认参数",
+                "style_sig": "一二三四五六七八九十一二三四五六七八九十一二三四五，。？！；：",
+            }, ensure_ascii=False)
+        )}
+        self.assertTrue(id_punct["style_sig 字数 (20-30字)"])
+
+        # 7. SVG scoring: anti-spam lines, animation:none, CSS comments, color norm, has_script scope, fallback curves/colors
+        spam_lines = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' + "".join(
+            f'<line x1="{i}" y1="0" x2="{i}" y2="100" stroke="#{i:02x}0000"/>' for i in range(50)
+        ) + "</svg>"
+        spam_meta = server.extract_and_analyze_svg(spam_lines)
+        self.assertLess(spam_meta["score"], 50, spam_meta)
+        spam_checks = {c["name"]: c["passed"] for c in server.evaluate_probe_checks("pelican_svg", spam_lines)}
+        self.assertFalse(spam_checks["图形元素丰富度"])
+
+        anim_none = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>@keyframes k1{} .a{animation:none;}</style><circle cx="5" cy="5" r="5"/></svg>'
+        an_meta = server.extract_and_analyze_svg(anim_none, require_animation=True)
+        self.assertFalse(an_meta["has_animation"])
+        self.assertEqual(an_meta["bound_css_anims"], 0)
+        self.assertTrue(an_meta["animation_none_only"])
+        self.assertTrue(any("animation: none" in c.get("detail", "") for c in server.evaluate_probe_checks("pelican_svg_anim", anim_none)))
+
+        css_cmt = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>/* @keyframes z{} .x{animation:z 1s;} */</style><circle cx="5" cy="5" r="5"/></svg>'
+        cmt_meta = server.extract_and_analyze_svg(css_cmt, require_animation=True)
+        self.assertFalse(cmt_meta["has_animation"])
+        self.assertEqual(cmt_meta["css_keyframes"], 0)
+
+        col_norm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="#fff"/><rect fill="#FFFFFF"/><rect fill="white"/><rect fill="rgb(255, 255, 255)"/></svg>'
+        self.assertEqual(server.extract_and_analyze_svg(col_norm)["colors"], 1)
+
+        prose_script = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="5" cy="5" r="5"/></svg>\nNo <script> used.'
+        self.assertFalse(server.extract_and_analyze_svg(prose_script)["has_script"])
+
+        bad_xml = '<svg viewBox="0 0 100 100"><path d="M0 0 C1 1 2 2 3 3" fill="#f00"><unclosed></svg>'
+        bad_meta = server.extract_and_analyze_svg(bad_xml)
+        self.assertFalse(bad_meta["valid_xml"])
+        self.assertEqual(bad_meta["curves"], 1)
+        self.assertEqual(bad_meta["colors"], 1)
+
+        # 8. Streamed reasoning followed by 1 buffered visible text chunk triggers fake_stream (no 1ms TPS blow-up!)
+        p_burst = dict(id="b1", name="b1", default_model="claude-sonnet-4-6", auth_type="api_key",
+                       base_url="https://example.invalid", wire_api="messages",
+                       has_credential=True, _secrets={"api_key": "dummy"})
+        burst_chunks = [
+            ("data: " + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 5}}}) + "\n\n").encode(),
+            ("data: " + json.dumps({"type": "content_block_delta", "delta": {"thinking": "a" * 30}}) + "\n\n").encode(),
+            ("data: " + json.dumps({"type": "content_block_delta", "delta": {"thinking": "b" * 30}}) + "\n\n").encode(),
+            ("data: " + json.dumps({"type": "content_block_delta", "delta": {"thinking": "c" * 30}}) + "\n\n").encode(),
+            ("data: " + json.dumps({"type": "content_block_delta", "delta": {"text": "final answer " * 20}}) + "\n\n").encode(),
+            ("data: " + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 120}}) + "\n\n").encode(),
+            b'data: {"type": "message_stop"}\n\n',
+            b"",
+        ]
+        bi = {"i": 0}
+        def burst_read1(_, **kw):
+            v = burst_chunks[bi["i"]]
+            bi["i"] += 1
+            if bi["i"] in (2, 3, 4):
+                time.sleep(0.05)
+            return v
+        resp_b = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                 read1=burst_read1, release_conn=lambda: None)
+        out_b = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp_b
+            server.run_provider_benchmark(p_burst, {"probe_id": "speed_fast"}, out_b.append)
+        db = out_b[-1]
+        self.assertEqual(db["type"], "done", db)
+        self.assertTrue(db["metrics"]["fake_stream"], db["metrics"])
+        self.assertEqual(db["metrics"]["tps_method"], "e2e_fake_stream")
+        self.assertLess(db["metrics"]["output_tps"], 2000)
+
+        # 9. Single SSE event carrying both reasoning and content appends chunk_times only once & model_match rejects sibling versions
+        p_dual = dict(id="d1", name="d1", default_model="claude-opus-5", auth_type="api_key",
+                      base_url="https://example.invalid", wire_api="chat",
+                      has_credential=True, _secrets={"api_key": "dummy"})
+        dual_ev = (
+            "data: " + json.dumps({"id": "chatcmpl_x1", "model": "claude-opus-5-5",
+                                   "choices": [{"delta": {"reasoning_content": "think", "content": "answer"}}]}) + "\n\n"
+            "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 0, "completion_tokens": 10}}) + "\n\n"
+            "data: [DONE]\n\n"
+        ).encode()
+        dch = iter([dual_ev, b""])
+        resp_d = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                 read1=lambda _, **kw: next(dch), release_conn=lambda: None)
+        out_d = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp_d
+            server.run_provider_benchmark(p_dual, {"probe_id": "speed_fast"}, out_d.append)
+        dd = out_d[-1]
+        self.assertEqual(dd["metrics"]["chunk_count"], 1)
+        self.assertEqual(dd["metrics"]["input_tokens"], 0)
+        self.assertEqual(dd["model_match"], "mismatch")
+
+        # 10. Responses reasoning_summary_text.delta without reasoning_tokens flags summary-only anomaly
+        p_sum = dict(id="s1", name="s1", default_model="gpt-5.4", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="responses",
+                     has_credential=True, _secrets={"api_key": "dummy"})
+        sum_ev = (
+            "data: " + json.dumps({"type": "response.reasoning_summary_text.delta", "delta": "brief summary"}) + "\n\n"
+            "data: " + json.dumps({"type": "response.output_text.delta", "delta": "hello world " * 5}) + "\n\n"
+            "data: " + json.dumps({"type": "response.completed", "response": {"model": "gpt-5.4", "usage": {"output_tokens": 200}}}) + "\n\n"
+        ).encode()
+        sch = iter([sum_ev, b""])
+        resp_s = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                 read1=lambda _, **kw: next(sch), release_conn=lambda: None)
+        out_s = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp_s
+            server.run_provider_benchmark(p_sum, {"probe_id": "speed_fast"}, out_s.append)
+        ds = out_s[-1]
+        self.assertTrue(ds["metrics"]["reasoning_summary_only"])
+        self.assertEqual(ds["metrics"]["usage_anomaly"], "reasoning_summary_only")
+
+        # 11. Custom bank deduplicates repeated rounds and rejects mismatched protocol_hash
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            tmp_bank = Path(td) / "custom_bank.json"
+            seq_txt = " ".join(str((i * 7) % 300 + 1) for i in range(100))
+            with patch.object(server, "CUSTOM_BANK_PATH", tmp_bank):
+                _, st1 = server.enroll_custom_bank_entry({
+                    "model_id": "gpt-test", "provider_name": "Official", "returned_model": "gpt-test",
+                    "protocol_hash": "AAAA1111", "outputs": [seq_txt], "merge": True,
+                }, return_stats=True)
+                self.assertEqual(st1["added_rounds"], 1)
+                self.assertEqual(st1["skipped_duplicates"], 0)
+                bank2, st2 = server.enroll_custom_bank_entry({
+                    "model_id": "gpt-test", "provider_name": "Official", "returned_model": "gpt-test",
+                    "protocol_hash": "AAAA1111", "outputs": [seq_txt], "merge": True,
+                }, return_stats=True)
+                self.assertEqual(st2["added_rounds"], 0)
+                self.assertEqual(st2["skipped_duplicates"], 1)
+                self.assertEqual(bank2["models"]["gpt-test"]["sample_rounds"], 1)
+                with self.assertRaises(ValueError):
+                    server.enroll_custom_bank_entry({
+                        "model_id": "gpt-test", "provider_name": "Relay", "returned_model": "gpt-test",
+                        "protocol_hash": "BBBB2222", "outputs": [" ".join(str((i * 11) % 300 + 1) for i in range(100))],
+                        "merge": True,
+                    })
+
+        # 12. protocol_hash ignores volatile usage keys (e.g. cache-hit details) and keeps all core events
+        def run_usage(usage_dict):
+            prov = dict(id="pu", name="pu", default_model="demo", auth_type="api_key",
+                        base_url="https://example.invalid", wire_api="chat",
+                        has_credential=True, _secrets={"api_key": "dummy"})
+            ev = (
+                "data: " + json.dumps({"id": "chatcmpl_same", "model": "demo", "choices": [{"delta": {"content": "hi"}}]}) + "\n\n"
+                "data: " + json.dumps({"choices": [], "usage": usage_dict}) + "\n\n"
+            ).encode()
+            cc = iter([ev, b""])
+            rr = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                 read1=lambda _, **kw: next(cc), release_conn=lambda: None)
+            out_l = []
+            with patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.return_value = rr
+                server.run_provider_benchmark(prov, {"probe_id": "speed_fast"}, out_l.append)
+            return out_l[-1]
+        u1 = run_usage({"prompt_tokens": 5, "completion_tokens": 3})
+        u2 = run_usage({"prompt_tokens": 5, "completion_tokens": 3, "prompt_tokens_details": {"cached_tokens": 4}})
+        self.assertEqual(u1["fingerprint"]["protocol_hash"], u2["fingerprint"]["protocol_hash"])
+
+
+    def test_pass2_stream_error_truncation_svg_and_cache_fixes(self):
+        # 1. Mid-stream SSE error AFTER partial text MUST fail (never fake ok: True)
+        p_err = dict(id="pe", name="pe", default_model="demo", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="responses",
+                     has_credential=True, _secrets={"api_key": "dummy"})
+        ev_err = (
+            "data: " + json.dumps({"type": "response.output_text.delta", "delta": "partial"}) + "\n\n"
+            "data: " + json.dumps({"type": "error", "error": {"message": "rate_limit exceeded"}}) + "\n\n"
+        ).encode()
+        ech = iter([ev_err, b""])
+        rr_err = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                 read1=lambda _, **kw: next(ech), release_conn=lambda: None)
+        out_err = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = rr_err
+            server.run_provider_benchmark(p_err, {"probe_id": "speed_fast"}, out_err.append)
+        de = out_err[-1]
+        self.assertEqual(de["type"], "error")
+        self.assertEqual(de["received_chars"], 7)
+        self.assertIn("已接收 7 字符", de["error"])
+
+        # 2. SSE requests send Accept-Encoding: identity + Anthropic cache_read_input_tokens + truncated flag
+        p_anth = dict(id="pa", name="pa", default_model="claude-sonnet-4-6", auth_type="api_key",
+                      base_url="https://example.invalid", wire_api="messages",
+                      has_credential=True, _secrets={"api_key": "dummy"})
+        a_ev = (
+            "data: " + json.dumps({"type": "message_start", "message": {
+                "model": "claude-sonnet-4-6",
+                "usage": {"input_tokens": 10, "cache_read_input_tokens": 128, "cache_creation_input_tokens": 32},
+            }}) + "\n\n"
+            "data: " + json.dumps({"type": "content_block_delta", "delta": {"text": "cut off"}}) + "\n\n"
+            "data: " + json.dumps({"type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 50}}) + "\n\n"
+            "data: {\"type\": \"message_stop\"}\n\n"
+        ).encode()
+        ach = iter([a_ev, b""])
+        rr_a = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                               read1=lambda _, **kw: next(ach), release_conn=lambda: None)
+        out_a = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = rr_a
+            server.run_provider_benchmark(p_anth, {"probe_id": "speed_fast"}, out_a.append)
+            sent_hdrs = pool.request.call_args.kwargs["headers"]
+        self.assertEqual(sent_hdrs.get("Accept-Encoding"), "identity")
+        da = out_a[-1]
+        self.assertEqual(da["type"], "done", da)
+        self.assertEqual(da["metrics"]["cached_tokens"], 128)
+        self.assertEqual(da["metrics"]["cache_creation_tokens"], 32)
+        self.assertTrue(da["fingerprint"]["truncated"])
+
+        # 3. Gemini cachedContentTokenCount & maxOutputTokens HTTP 400 downgrade
+        _, _, u_gem = server.adapters.gemini_chunk({
+            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 20, "cachedContentTokenCount": 7}
+        })
+        self.assertEqual(u_gem["input_tokens_details"]["cached_tokens"], 7)
+
+        p_gem = dict(id="pg", name="pg", default_model="gemini-2.5-pro", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="gemini",
+                     has_credential=True, _secrets={"api_key": "dummy"})
+        seen_caps = []
+        g_400 = SimpleNamespace(
+            status=400, headers={},
+            read=lambda n=-1: b'{"error":{"message":"maxOutputTokens exceeds maximum allowed 8192"}}',
+            close=lambda: None, release_conn=lambda: None,
+        )
+        g_sse = (
+            "data: " + json.dumps({"modelVersion": "gemini-2.5-pro",
+                                   "candidates": [{"content": {"parts": [{"text": "<svg viewBox=\"0 0 10 10\"></svg>"}]}}],
+                                   "usageMetadata": {"candidatesTokenCount": 10}}) + "\n\n"
+        ).encode()
+        gch = iter([g_sse, b""])
+        g_200 = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"}, chunked=False,
+                                read1=lambda _, **kw: next(gch), close=lambda: None, release_conn=lambda: None)
+        def fake_gem(method, url, body=None, **kw):
+            seen_caps.append(json.loads(body.decode("utf-8"))["generationConfig"]["maxOutputTokens"])
+            return g_400 if len(seen_caps) == 1 else g_200
+        out_g = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.side_effect = fake_gem
+            server.run_provider_benchmark(p_gem, {"probe_id": "pelican_svg"}, out_g.append)
+        self.assertEqual(seen_caps, [16384, 8192])
+        self.assertEqual(out_g[-1]["type"], "done")
+
+        # 4. SVG: skip commented <svg>, validate numeric viewBox, count <style> colors, ignore dur=0s & <set>
+        cmt_first = '<!-- <svg viewBox="0 0 10 10"></svg> --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 0"><style>.p{fill:#ff0000;stroke:blue;}</style><circle class="p" cx="5" cy="5" r="3"/><animate attributeName="r" dur="0s" repeatCount="indefinite"/><set attributeName="opacity" to="1"/></svg>'
+        cm = server.extract_and_analyze_svg(cmt_first, require_animation=True)
+        self.assertTrue(cm["has_svg"])
+        self.assertFalse(cm["has_viewbox"])
+        self.assertEqual(cm["colors"], 2)
+        self.assertFalse(cm["has_animation"])
+        self.assertEqual(cm["smil_anims"], 0)
+
+        # 5. Custom bank canonicalizes vendor-prefixed model_id keys
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            tmp_bank = Path(td) / "custom_bank.json"
+            seq1 = " ".join(str((i * 7) % 300 + 1) for i in range(100))
+            seq2 = " ".join(str((i * 13) % 300 + 1) for i in range(100))
+            with patch.object(server, "CUSTOM_BANK_PATH", tmp_bank):
+                server.enroll_custom_bank_entry({
+                    "model_id": "openai/gpt-6.3-test", "provider_name": "Official",
+                    "returned_model": "openai/gpt-6.3-test", "protocol_hash": "CCCC3333",
+                    "outputs": [seq1], "merge": True,
+                })
+                bank_m, st_m = server.enroll_custom_bank_entry({
+                    "model_id": "gpt-6.3-test", "provider_name": "Official",
+                    "returned_model": "gpt-6.3-test", "protocol_hash": "CCCC3333",
+                    "outputs": [seq2], "merge": True,
+                }, return_stats=True)
+                self.assertEqual(list(bank_m["models"].keys()), ["gpt-6.3-test"])
+                self.assertEqual(bank_m["models"]["gpt-6.3-test"]["sample_rounds"], 2)
+                self.assertEqual(st_m["added_rounds"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 

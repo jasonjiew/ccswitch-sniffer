@@ -154,15 +154,21 @@ def parse_models_response(data, wire):
     return out
 
 
-def payload_for(wire, model, instructions, prompt):
+def payload_for(wire, model, instructions, prompt, max_tokens=4096, include_usage=True):
     if wire == "messages":
-        return dict(model=model, system=instructions, max_tokens=4096, stream=True,
+        return dict(model=model, system=instructions, max_tokens=max_tokens, stream=True,
                     messages=[dict(role="user", content=prompt)])
     if wire == "gemini":
-        return {"systemInstruction": {"parts": [{"text": instructions}]},
+        body = {"systemInstruction": {"parts": [{"text": instructions}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
-    return dict(model=model, stream=True, messages=[
+        if max_tokens:
+            body["generationConfig"] = {"maxOutputTokens": max_tokens}
+        return body
+    body = dict(model=model, stream=True, messages=[
         dict(role="system", content=instructions), dict(role="user", content=prompt)])
+    if include_usage:
+        body["stream_options"] = {"include_usage": True}
+    return body
 
 
 def gemini_chunk(obj):
@@ -173,11 +179,22 @@ def gemini_chunk(obj):
         input_tokens=usage.get("promptTokenCount"),
         output_tokens=usage.get("candidatesTokenCount"),
     )
+    cached_tok = usage.get("cachedContentTokenCount")
+    if isinstance(cached_tok, int) and not isinstance(cached_tok, bool) and cached_tok >= 0:
+        out_usage["input_tokens_details"] = {"cached_tokens": cached_tok}
     thoughts = usage.get("thoughtsTokenCount")
-    if isinstance(thoughts, int) and thoughts > 0:
+    total_tok = usage.get("totalTokenCount")
+    if isinstance(thoughts, int) and not isinstance(thoughts, bool) and thoughts > 0:
         out_usage["output_tokens_details"] = {"reasoning_tokens": thoughts}
-        if isinstance(out_usage["output_tokens"], int):
-            out_usage["output_tokens"] = out_usage["output_tokens"] + thoughts
+        cand_tok = out_usage["output_tokens"]
+        prompt_tok = out_usage["input_tokens"] if isinstance(out_usage["input_tokens"], int) else 0
+        # Avoid double-counting when a compatible relay already folded thoughts into candidatesTokenCount.
+        already_included = (
+            isinstance(total_tok, int) and isinstance(cand_tok, int)
+            and total_tok >= prompt_tok and (prompt_tok + cand_tok) >= total_tok
+        )
+        if isinstance(cand_tok, int) and not already_included:
+            out_usage["output_tokens"] = cand_tok + thoughts
     return ("".join(p.get("text", "") for p in parts if not p.get("thought")),
             "".join(p.get("text", "") for p in parts if p.get("thought")),
             out_usage)

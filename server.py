@@ -10,6 +10,7 @@ from __future__ import annotations
 import adapters
 import codecs
 import hashlib
+import html
 import json
 import os
 import random
@@ -156,6 +157,29 @@ PROBES: dict[str, dict[str, Any]] = {
             'and the bicycle (two spoked wheels with tires, diamond frame, handlebars, seat, crankset/chain, pedals). '
             'Use clean colors, subtle shading or gradients, and simple ground/sky context. '
             'Output ONLY raw <svg>...</svg> code.'
+        ),
+    },
+    "pelican_svg_anim": {
+        "id": "pelican_svg_anim",
+        "name": "🎬 鹈鹕骑车动态 SVG 盲测 (SMIL/CSS动画)",
+        "description": "在经典「鹈鹕骑自行车」基础上要求纯矢量循环动画（仅用 SMIL <animateTransform>/<animate> 或 CSS @keyframes，禁止 <script>），检验动画坐标与空间运动理解，画廊内可直接播放。",
+        "instructions": (
+            "You are an expert vector illustrator and SVG motion engineer. "
+            "Output ONLY a single, complete, self-contained, valid <svg ...>...</svg> markup with an explicit viewBox. "
+            "Use ONLY pure SMIL animations (<animate>, <animateTransform>, <animateMotion>) or CSS @keyframes inside <style>. "
+            "Do NOT use <script>, JavaScript, external links, or foreignObject. "
+            "Do not wrap in markdown code fences or add any explanation before or after the SVG."
+        ),
+        "prompt": (
+            'Generate a detailed, well-composed, smoothly animated SVG illustration of a pelican riding a bicycle. '
+            'Use viewBox="0 0 600 450". Include clear, recognizable anatomy for both the pelican '
+            '(long beak with throat pouch, eye, head, neck, body, wings, webbed feet on the pedals) '
+            'and the bicycle (two spoked wheels with tires, diamond frame, handlebars, seat, crankset/chain, pedals), '
+            'plus clean colors, subtle shading or gradients, and simple ground/sky/cloud context. '
+            'Animate it continuously with repeatCount="indefinite" or CSS infinite keyframes: '
+            'spin both wheels around their exact hub centers, rotate the crankset/pedals, add subtle bobbing/wing motion for the pelican, '
+            'and scroll background clouds or road dashes. '
+            'Use ONLY declarative SMIL or CSS @keyframes (NO <script>). Output ONLY raw <svg>...</svg> code.'
         ),
     },
 }
@@ -454,9 +478,40 @@ def sync_app_provider_models(
 
 def classify_error(http_status: int | None, err_text: str) -> str:
     low = (err_text or "").lower()
+    if http_status and http_status >= 400:
+        if http_status == 407:
+            return "代理连接失败"
+        if http_status in (408, 504):
+            return f"请求超时 ({http_status})"
+        if http_status == 401:
+            return "鉴权/Key 无效 (401)"
+        if http_status == 402:
+            return "余额/额度不足 (402)"
+        if http_status == 403:
+            if "region" in low or "country" in low or "unsupported_country" in low or "unavailable in your" in low:
+                return "地区限制 (403)"
+            if "cloudflare" in low or "just a moment" in low:
+                return "CF 拦截/盾 (403)"
+            return "拒绝访问 (403)"
+        if http_status == 404:
+            return "模型/接口不支持 (404)"
+        if http_status == 429:
+            return "触发限流 (429)"
+        if 500 <= http_status < 600:
+            return f"上游服务端异常 ({http_status})"
+        if http_status == 400:
+            if any(k in low for k in ("invalid_api_key", "incorrect api key", "token expired")):
+                return "鉴权/Key 无效 (400)"
+            if any(k in low for k in ("insufficient_quota", "insufficient balance", "exceeded your current quota", "额度不足", "余额不足")):
+                return "余额/额度不足 (400)"
+            if any(k in low for k in ("model_not_found", "model does not exist")):
+                return "模型/接口不支持 (400)"
+            return "参数/请求无效 (400)"
+        return f"请求失败 (HTTP {http_status})"
+    # Transport errors (no HTTP status) or in-stream SSE errors returned inside HTTP 200
     if "timeout" in low or "timed out" in low:
         return "请求超时"
-    if "proxyerror" in low or http_status == 407 or ("proxy" in low and not http_status):
+    if "proxyerror" in low or ("proxy" in low and not http_status):
         return "代理连接失败"
     if "nameresolution" in low or "getaddrinfo" in low:
         return "DNS 解析失败"
@@ -464,22 +519,14 @@ def classify_error(http_status: int | None, err_text: str) -> str:
         return "TLS/证书错误"
     if "connection" in low and not http_status:
         return "网络连接失败"
-    if http_status == 401 or "invalid_api_key" in low or "unauthorized" in low or "token expired" in low:
+    if "invalid_api_key" in low or "unauthorized" in low or "token expired" in low:
         return "鉴权/Key 无效 (401)"
-    if http_status == 402 or "insufficient" in low or "quota" in low or "balance" in low or "额度" in err_text or "余额" in err_text:
-        return f"余额/额度不足 ({http_status or 402})"
-    if http_status == 403:
-        if "region" in low or "country" in low or "unsupported_country" in low or "unavailable in your" in low:
-            return "地区限制 (403)"
-        if "cloudflare" in low or "just a moment" in low:
-            return "CF 拦截/盾 (403)"
-        return "拒绝访问 (403)"
-    if http_status == 404 or "model_not_found" in low or "does not exist" in low or "not supported" in low or "不存在" in err_text:
-        return f"模型/接口不支持 ({http_status or 404})"
-    if http_status == 429 or "rate_limit" in low or "too many" in low:
+    if "insufficient" in low or "quota" in low or "balance" in low or "额度" in err_text or "余额" in err_text:
+        return "余额/额度不足 (402)"
+    if "model_not_found" in low or "does not exist" in low or "not supported" in low or "不存在" in err_text:
+        return "模型/接口不支持 (404)"
+    if "rate_limit" in low or "too many" in low:
         return "触发限流 (429)"
-    if http_status and 500 <= http_status < 600:
-        return f"上游服务端异常 ({http_status})"
     if http_status:
         return f"请求失败 (HTTP {http_status})"
     return "连接失败"
@@ -866,9 +913,64 @@ def load_providers(app="codex", include_secrets: bool = False) -> list[dict[str,
 def estimate_tokens(text: str) -> int:
     if not text:
         return 0
-    cjk = len(re.findall(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]", text))
-    other = max(0, len(text) - cjk)
-    return max(1, int(round(cjk * 0.72 + other / 3.8)))
+    cjk_han = len(re.findall(r"[\u4e00-\u9fff]", text))
+    cjk_punct = len(re.findall(r"[\u3000-\u303f\uff00-\uffef]", text))
+    digit_runs = re.findall(r"\d+", text)
+    digit_chars = sum(len(d) for d in digit_runs)
+    num_toks = sum(1 if len(d) <= 3 else (len(d) + 2) // 3 for d in digit_runs)
+    code_sym = len(re.findall(r"[<>/=\"':;{}\[\]()#,._\-+*\\|&?!]", text))
+    other = max(0, len(text) - cjk_han - cjk_punct - digit_chars - code_sym)
+    looks_markup = code_sym >= max(12, len(text) // 10)
+    sym_toks = code_sym / (2.4 if looks_markup else 3.6)
+    return max(1, int(round(cjk_han * 0.72 + cjk_punct * 0.90 + num_toks + sym_toks + other / 4.0)))
+
+
+def _strip_model_vendor_prefix(name: str) -> str:
+    s = (name or "").lower().strip()
+    if "/" in s:
+        return s.rsplit("/", 1)[-1].strip()
+    return s
+
+
+_MODEL_DATE_SUFFIX_RE = re.compile(r"^-(?:20\d{2}-?\d{2}-?\d{2}|latest)$")
+
+
+def _is_dated_model_alias(a: str, b: str) -> bool:
+    """Return True only if one base model equals the other plus an explicit snapshot date or -latest."""
+    if not a or not b or a == b:
+        return False
+    if a.startswith(b + "-"):
+        return bool(_MODEL_DATE_SUFFIX_RE.match(a[len(b):]))
+    if b.startswith(a + "-"):
+        return bool(_MODEL_DATE_SUFFIX_RE.match(b[len(a):]))
+    return False
+
+
+def _percentile_linear(values: list[float], q: float) -> float:
+    if not values:
+        return 0.0
+    s = sorted(values)
+    if len(s) == 1:
+        return float(s[0])
+    pos = max(0.0, min(1.0, q)) * (len(s) - 1)
+    lo = int(pos)
+    hi = min(len(s) - 1, lo + 1)
+    frac = pos - lo
+    return float(s[lo] + frac * (s[hi] - s[lo]))
+
+
+def _first_valid_int(mapping: dict[str, Any], *keys: str) -> int | None:
+    for k in keys:
+        if k in mapping:
+            v = mapping.get(k)
+            if isinstance(v, int) and not isinstance(v, bool):
+                return v
+    return None
+
+
+def _content_char_count(text: str) -> int:
+    """Count CJK Han characters and ASCII letters/digits, ignoring punctuation and whitespace."""
+    return len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", text or ""))
 
 
 def classify_id_style(rid: str | None) -> str:
@@ -939,11 +1041,31 @@ def generate_modeltrace_prompt() -> tuple[str, int]:
     return prompt, length
 
 
+_MT_LIST_LINE_RE = re.compile(r"^(\s*)(\d{1,3})[\.\)、]\s+(?=\d)")
+
+
+def _strip_modeltrace_list_prefixes(text: str) -> str:
+    lines = (text or "").splitlines()
+    matched: list[tuple[int, int]] = []
+    for i, line in enumerate(lines):
+        m = _MT_LIST_LINE_RE.match(line)
+        if m:
+            matched.append((i, int(m.group(2))))
+    if len(matched) >= 3:
+        seq_hits = sum(1 for k in range(1, len(matched)) if matched[k][1] == matched[k - 1][1] + 1)
+        if matched[0][1] <= 3 and seq_hits >= max(2, (len(matched) * 3) // 5):
+            for i, _ in matched:
+                lines[i] = _MT_LIST_LINE_RE.sub(r"\1", lines[i], count=1)
+            return "\n".join(lines)
+    return text or ""
+
+
 def parse_modeltrace_numbers(text: str) -> list[int]:
+    text = _strip_modeltrace_list_prefixes(text or "")
     runs: list[list[int]] = []
     current: list[int] = []
     prev_end = 0
-    for m in re.finditer(r"\d+", text or ""):
+    for m in re.finditer(r"\d+", text):
         sep = text[prev_end : m.start()]
         val = int(m.group())
         if current and any(ch.isalpha() for ch in sep):
@@ -951,6 +1073,11 @@ def parse_modeltrace_numbers(text: str) -> list[int]:
             current = []
         if 1 <= val <= 355:
             current.append(val)
+        else:
+            # Break the run on out-of-range numbers so non-adjacent values are never stitched together.
+            if current:
+                runs.append(current)
+                current = []
         prev_end = m.end()
     if current:
         runs.append(current)
@@ -1031,51 +1158,92 @@ def save_custom_bank(data: dict[str, Any]) -> None:
     safe_write_bytes(CUSTOM_BANK_PATH, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
-def enroll_custom_bank_entry(body: dict[str, Any]) -> dict[str, Any]:
+def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -> Any:
     model_id = str(body.get("model_id") or "").strip()
     if not model_id:
         raise ValueError("缺少 model_id")
     outputs = body.get("outputs") or []
     if isinstance(outputs, str):
         outputs = [outputs]
+
+    bank = load_custom_bank()
+    merge = bool(body.get("merge", True))
+    force = bool(body.get("force", False))
+    canon_key = _strip_model_vendor_prefix(model_id) or model_id
+    storage_key = model_id if model_id in bank["models"] else canon_key
+    prev = bank["models"].get(storage_key)
+    if prev is None:
+        for k, v in bank["models"].items():
+            if _strip_model_vendor_prefix(k) == canon_key:
+                storage_key, prev = k, v
+                break
+    can_merge = merge and isinstance(prev, dict) and isinstance(prev.get("counts"), list) and len(prev["counts"]) == 355
+
+    incoming_ph = str(body.get("protocol_hash") or "").strip()
+    incoming_ret = _strip_model_vendor_prefix(str(body.get("returned_model") or ""))
+    if can_merge and not force:
+        prev_ph = str(prev.get("protocol_hash") or "").strip()
+        if prev_ph and incoming_ph and prev_ph != incoming_ph:
+            raise ValueError(f"协议指纹不一致（已有 #{prev_ph} vs 当前 #{incoming_ph}），为防污染已拒绝合并")
+        prev_ret = _strip_model_vendor_prefix(str(prev.get("returned_model") or ""))
+        if prev_ret and incoming_ret and prev_ret != incoming_ret and not _is_dated_model_alias(prev_ret, incoming_ret):
+            raise ValueError(f"实返模型不一致（已有 {prev_ret} vs 当前 {incoming_ret}），已拒绝合并")
+
+    existing_hashes = set(prev.get("sample_hashes") or []) if can_merge else set()
+    seen_batch: set[str] = set()
     all_nums: list[int] = []
     valid_rounds = 0
+    skipped_duplicates = 0
+    new_hashes: list[str] = []
     for txt in outputs:
         nums = parse_modeltrace_numbers(str(txt or ""))
-        if len(nums) >= 80:
-            all_nums.extend(nums)
-            valid_rounds += 1
+        if len(nums) < 80:
+            continue
+        seq_hash = hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
+        if seq_hash in existing_hashes or seq_hash in seen_batch:
+            skipped_duplicates += 1
+            continue
+        seen_batch.add(seq_hash)
+        new_hashes.append(seq_hash)
+        all_nums.extend(nums)
+        valid_rounds += 1
+
+    if can_merge and valid_rounds == 0 and skipped_duplicates > 0:
+        stats = {"added_rounds": 0, "skipped_duplicates": skipped_duplicates, "added_numbers": 0}
+        return (bank, stats) if return_stats else bank
     if len(all_nums) < 80:
-        raise ValueError(f"有效整数不足（当前 {len(all_nums)} 个，至少需要 80 个；请先用 ModelTrace 探针测完后再录入）")
+        raise ValueError(f"有效整数不足（新增 {len(all_nums)} 个，至少需要 80 个；请先用 ModelTrace 探针测完后再录入）")
 
     counts = [0] * 355
     for n in all_nums:
         if 1 <= n <= 355:
             counts[n - 1] += 1
 
-    bank = load_custom_bank()
-    merge = bool(body.get("merge", True))
-    prev = bank["models"].get(model_id)
-    if merge and isinstance(prev, dict) and isinstance(prev.get("counts"), list) and len(prev["counts"]) == 355:
+    if can_merge:
         counts = [int(prev["counts"][i]) + counts[i] for i in range(355)]
         sample_rounds = int(prev.get("sample_rounds") or 0) + valid_rounds
         total_numbers = int(prev.get("total_numbers") or 0) + len(all_nums)
+        sample_hashes = list(prev.get("sample_hashes") or []) + new_hashes
     else:
         sample_rounds = valid_rounds
         total_numbers = len(all_nums)
+        sample_hashes = new_hashes
 
-    bank["models"][model_id] = {
-        "model_id": model_id,
+    bank["models"][storage_key] = {
+        "model_id": storage_key,
         "source_provider": str(body.get("provider_name") or "OpenAI Official"),
-        "protocol_hash": str(body.get("protocol_hash") or ""),
-        "id_style": str(body.get("id_style") or ""),
+        "returned_model": str(body.get("returned_model") or (prev.get("returned_model") if can_merge else "") or ""),
+        "protocol_hash": incoming_ph or (str(prev.get("protocol_hash") or "") if can_merge else ""),
+        "id_style": str(body.get("id_style") or (prev.get("id_style") if can_merge else "") or ""),
         "sample_rounds": sample_rounds,
         "total_numbers": total_numbers,
+        "sample_hashes": sample_hashes[-200:],
         "counts": counts,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     save_custom_bank(bank)
-    return bank
+    stats = {"added_rounds": valid_rounds, "skipped_duplicates": skipped_duplicates, "added_numbers": len(all_nums)}
+    return (bank, stats) if return_stats else bank
 
 
 def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | None = None) -> dict[str, Any]:
@@ -1120,38 +1288,175 @@ _SVG_PRIMITIVE_TAGS = frozenset({
     "path", "circle", "ellipse", "rect", "polygon", "polyline", "line",
 })
 _SVG_GRADIENT_TAGS = frozenset({"lineargradient", "radialgradient"})
+_SVG_SMIL_ANIM_TAGS = frozenset({"animate", "animatetransform", "animatemotion", "set"})
 _SVG_COLOR_RE = re.compile(
     r"""(?:fill|stroke|stop-color)\s*:\s*([^;"']+)""", re.IGNORECASE
 )
+_SVG_NAMED_COLORS = {
+    "white": "#ffffff", "black": "#000000", "red": "#ff0000", "green": "#008000",
+    "blue": "#0000ff", "yellow": "#ffff00", "orange": "#ffa500", "purple": "#800080",
+    "pink": "#ffc0cb", "brown": "#a52a2a", "gray": "#808080", "grey": "#808080",
+    "silver": "#c0c0c0", "cyan": "#00ffff", "aqua": "#00ffff", "magenta": "#ff00ff",
+    "fuchsia": "#ff00ff", "navy": "#000080", "teal": "#008080", "olive": "#808000",
+    "maroon": "#800000", "lime": "#00ff00", "gold": "#ffd700", "skyblue": "#87ceeb",
+}
+_CSS_ANIM_KEYWORDS = frozenset({
+    "none", "initial", "inherit", "unset", "revert", "ease", "ease-in", "ease-out",
+    "ease-in-out", "linear", "step-start", "step-end", "infinite", "alternate",
+    "alternate-reverse", "reverse", "normal", "forwards", "backwards", "both",
+    "running", "paused", "from", "to",
+})
 
 
-def extract_and_analyze_svg(output_text: str) -> dict[str, Any]:
+def _normalize_svg_color(val: str | None) -> str:
+    if not val:
+        return ""
+    v = val.strip().lower()
+    if not v or v in ("none", "transparent", "inherit", "currentcolor") or v.startswith("url("):
+        return ""
+    if v in _SVG_NAMED_COLORS:
+        return _SVG_NAMED_COLORS[v]
+    m_hex3 = re.fullmatch(r"#([0-9a-f]{3})", v)
+    if m_hex3:
+        h = m_hex3.group(1)
+        return f"#{h[0]*2}{h[1]*2}{h[2]*2}"
+    m_hex6 = re.fullmatch(r"#([0-9a-f]{6})(?:ff)?", v)
+    if m_hex6:
+        return f"#{m_hex6.group(1)}"
+    m_rgb = re.fullmatch(r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", v)
+    if m_rgb:
+        r, g, b = (min(255, int(m_rgb.group(i))) for i in (1, 2, 3))
+        return f"#{r:02x}{g:02x}{b:02x}"
+    m_rgba = re.fullmatch(r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9.]+)\s*\)", v)
+    if m_rgba:
+        alpha = float(m_rgba.group(4))
+        if alpha <= 0:
+            return ""
+        r, g, b = (min(255, int(m_rgba.group(i))) for i in (1, 2, 3))
+        if alpha >= 1:
+            return f"#{r:02x}{g:02x}{b:02x}"
+        return f"rgba({r},{g},{b},{alpha:.2f})"
+    return re.sub(r"\s+", "", v)
+
+
+def _extract_bound_css_animations(css_blob: str, style_attrs: list[str]) -> tuple[int, int, bool]:
+    """Return (declared_keyframes, bound_keyframes, saw_animation_none_only)."""
+    clean_css = re.sub(r"/\*[\s\S]*?\*/", "", css_blob or "")
+    clean_attrs = [re.sub(r"/\*[\s\S]*?\*/", "", a or "") for a in style_attrs]
+    declared = {
+        m.group(1).strip()
+        for m in re.finditer(r"@(?:-webkit-)?keyframes\s+([A-Za-z_][\w-]*)", clean_css, re.IGNORECASE)
+    }
+    if not declared:
+        return 0, 0, False
+    declared_low = {n.lower() for n in declared}
+    # Strip @keyframes bodies so declarations inside them never self-bind.
+    rule_css = re.sub(r"@(?:-webkit-)?keyframes\s+[A-Za-z_][\w-]*\s*\{(?:[^{}]|\{[^{}]*\})*\}", "", clean_css, flags=re.IGNORECASE)
+    combined = rule_css + "\n" + "\n".join(clean_attrs)
+    used: set[str] = set()
+    saw_none = False
+    for m in re.finditer(r"\banimation(?:-name)?\s*:\s*([^;}{\n]+)", combined, re.IGNORECASE):
+        val = m.group(1).strip()
+        if not val:
+            continue
+        for part in val.split(","):
+            tokens = [t.strip() for t in re.split(r"\s+", part.strip()) if t.strip()]
+            if not tokens:
+                continue
+            if tokens[0].lower() in ("none", "initial", "unset", "inherit", "revert"):
+                saw_none = True
+                continue
+            for tok in tokens:
+                tl = tok.lower()
+                if tl in _CSS_ANIM_KEYWORDS or re.match(r"^[0-9.]", tl) or "(" in tl:
+                    continue
+                if tl in declared_low:
+                    used.add(tl)
+    return len(declared), len(used), bool(saw_none and not used)
+
+
+def _is_active_smil_elem(tag: str, attrs_low: dict[str, str]) -> bool:
+    if tag == "set":
+        return False
+    if tag != "animatemotion" and not (attrs_low.get("attributename") or "").strip():
+        return False
+    dur = (attrs_low.get("dur") or "").strip().lower()
+    if dur and re.fullmatch(r"0+(?:\.0+)?(?:ms|s)?", dur):
+        return False
+    rc = (attrs_low.get("repeatcount") or "").strip().lower()
+    if rc == "0":
+        return False
+    return True
+
+
+def _has_valid_viewbox(vb: str) -> bool:
+    parts = [p for p in re.split(r"[\s,]+", (vb or "").strip()) if p]
+    if len(parts) != 4:
+        return False
+    try:
+        _x, _y, vw, vh = (float(p) for p in parts)
+        return vw > 0 and vh > 0
+    except ValueError:
+        return False
+
+
+def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -> dict[str, Any]:
     """Extract <svg>...</svg> from model output and compute structural quality metrics."""
     raw = (output_text or "").strip()
-    m = re.search(r"<svg\b[^>]*>.*?</svg>", raw, flags=re.IGNORECASE | re.DOTALL)
-    has_open = bool(re.search(r"<svg\b", raw, flags=re.IGNORECASE))
+    candidate = re.sub(r"<!--[\s\S]*?-->", "", raw)
+    normalized_from = ""
+    m = re.search(r"<svg\b[^>]*>.*?</svg>", candidate, flags=re.IGNORECASE | re.DOTALL)
+    has_open = bool(re.search(r"<svg\b", candidate, flags=re.IGNORECASE))
+    if not m and re.search(r"<svg:svg\b", candidate, flags=re.IGNORECASE):
+        candidate = re.sub(r"<(/?)svg:", r"<\1", candidate, flags=re.IGNORECASE)
+        normalized_from = "svg_prefix"
+        m = re.search(r"<svg\b[^>]*>.*?</svg>", candidate, flags=re.IGNORECASE | re.DOTALL)
+        has_open = has_open or bool(re.search(r"<svg\b", candidate, flags=re.IGNORECASE))
+    if not m and re.search(r"&lt;\s*(?:svg:)?svg\b", candidate, flags=re.IGNORECASE):
+        candidate = re.sub(r"<(/?)svg:", r"<\1", html.unescape(candidate), flags=re.IGNORECASE)
+        candidate = re.sub(r"<!--[\s\S]*?-->", "", candidate)
+        normalized_from = "html_escaped"
+        m = re.search(r"<svg\b[^>]*>.*?</svg>", candidate, flags=re.IGNORECASE | re.DOTALL)
+        has_open = has_open or bool(re.search(r"<svg\b", candidate, flags=re.IGNORECASE))
     if not m:
+        if has_open:
+            err_msg = "SVG 未闭合（可能触发截断或超长）"
+        elif not raw:
+            err_msg = "输出为空，未返回任何正文"
+        else:
+            err_msg = "未检测到 <svg> 标签"
+        has_script_raw = bool(re.search(r"<script\b", re.sub(r"<!--[\s\S]*?-->", "", raw), flags=re.IGNORECASE))
         return {
             "has_svg": False,
             "truncated": has_open,
             "valid_xml": False,
             "has_viewbox": False,
             "no_markdown_fence": not raw.startswith("```"),
+            "normalized_from": normalized_from,
             "primitives": 0,
+            "primitive_types": 0,
             "paths": 0,
             "circles": 0,
             "curves": 0,
             "groups": 0,
             "gradients": 0,
             "colors": 0,
+            "smil_anims": 0,
+            "css_keyframes": 0,
+            "bound_css_anims": 0,
+            "anim_count": 0,
+            "has_animation": False,
+            "animation_none_only": False,
+            "has_script": has_script_raw,
             "byte_len": 0,
             "score": 5 if has_open else 0,
             "tier": "F 截断/残缺" if has_open else "F 无有效SVG",
             "tier_class": "red",
-            "parse_error": "SVG 未闭合（可能触发截断或超长）" if has_open else "未检测到 <svg> 标签",
+            "parse_error": err_msg,
         }
 
     svg_str = m.group(0)
+    svg_no_comments = re.sub(r"<!--[\s\S]*?-->", "", svg_str)
     no_fence = not raw.startswith("```")
     valid_xml = False
     parse_error = ""
@@ -1178,57 +1483,108 @@ def extract_and_analyze_svg(output_text: str) -> dict[str, Any]:
                 parse_error = str(e2)
 
     primitives = 0
+    primitive_kinds: set[str] = set()
     paths = 0
     circles = 0
+    lines_count = 0
     curves = 0
     groups = 0
     gradients = 0
+    smil_anims = 0
+    style_texts: list[str] = []
+    style_attrs: list[str] = []
     colors: set[str] = set()
     has_viewbox = False
+    # Check only inside the extracted SVG (after stripping XML comments), never prose outside </svg>.
+    has_script = bool(re.search(r"<script\b", svg_no_comments, flags=re.IGNORECASE))
 
     def _add_color(val: str | None) -> None:
-        if not val:
-            return
-        v = val.strip().lower()
-        if not v or v in ("none", "transparent", "inherit", "currentcolor") or v.startswith("url("):
-            return
-        colors.add(v)
+        norm = _normalize_svg_color(val)
+        if norm:
+            colors.add(norm)
 
     if root is not None:
         root_attrs_low = {k.lower().split("}")[-1]: v for k, v in root.attrib.items()}
         vb = (root_attrs_low.get("viewbox") or "").strip()
-        has_viewbox = bool(vb and len(vb.replace(",", " ").split()) >= 4)
+        has_viewbox = _has_valid_viewbox(vb)
 
         for elem in root.iter():
             tag = elem.tag.split("}")[-1].lower() if isinstance(elem.tag, str) else ""
             if tag in _SVG_PRIMITIVE_TAGS:
                 primitives += 1
+                primitive_kinds.add(tag)
             if tag == "path":
                 paths += 1
                 d_attr = elem.attrib.get("d") or ""
                 curves += len(re.findall(r"[CcQqSsTtAa]", d_attr))
             elif tag in ("circle", "ellipse"):
                 circles += 1
+            elif tag == "line":
+                lines_count += 1
             elif tag == "g":
                 groups += 1
             elif tag in _SVG_GRADIENT_TAGS:
                 gradients += 1
+            elif tag in _SVG_SMIL_ANIM_TAGS:
+                attrs_low = {k.lower().split("}")[-1]: v for k, v in elem.attrib.items()}
+                if _is_active_smil_elem(tag, attrs_low):
+                    smil_anims += 1
+            elif tag == "style":
+                st = "".join(elem.itertext())
+                if st:
+                    style_texts.append(st)
 
             for ak, av in elem.attrib.items():
                 ak_low = ak.lower().split("}")[-1]
                 if ak_low in ("fill", "stroke", "stop-color"):
                     _add_color(av)
                 elif ak_low == "style" and av:
-                    for cm in _SVG_COLOR_RE.finditer(av):
+                    style_attrs.append(av)
+                    clean_av = re.sub(r"/\*[\s\S]*?\*/", "", av)
+                    for cm in _SVG_COLOR_RE.finditer(clean_av):
                         _add_color(cm.group(1))
     else:
-        # Fallback regex metrics when XML has minor syntax errors
-        has_viewbox = bool(re.search(r"viewBox\s*=", svg_str, re.IGNORECASE))
-        primitives = len(re.findall(r"<(?:path|circle|ellipse|rect|polygon|polyline|line)\b", svg_str, re.I))
-        paths = len(re.findall(r"<path\b", svg_str, re.I))
-        circles = len(re.findall(r"<(?:circle|ellipse)\b", svg_str, re.I))
-        groups = len(re.findall(r"<g\b", svg_str, re.I))
-        gradients = len(re.findall(r"<(?:linearGradient|radialGradient)\b", svg_str, re.I))
+        # Fallback regex metrics when XML has minor syntax errors (strip XML comments first)
+        vbm = re.search(r"""\bviewBox\s*=\s*(?:"([^"]*)"|'([^']*)')""", svg_no_comments, re.IGNORECASE)
+        has_viewbox = _has_valid_viewbox((vbm.group(1) or vbm.group(2)) if vbm else "")
+        for tm in re.finditer(r"<(path|circle|ellipse|rect|polygon|polyline|line)\b", svg_no_comments, re.I):
+            primitives += 1
+            kind = tm.group(1).lower()
+            primitive_kinds.add(kind)
+            if kind == "path":
+                paths += 1
+            elif kind in ("circle", "ellipse"):
+                circles += 1
+            elif kind == "line":
+                lines_count += 1
+        for dm in re.finditer(r"""<path\b[^>]*\bd\s*=\s*(?:"([^"]*)"|'([^']*)')""", svg_no_comments, re.I):
+            curves += len(re.findall(r"[CcQqSsTtAa]", dm.group(1) or dm.group(2) or ""))
+        for cm in re.finditer(r"""\b(?:fill|stroke|stop-color)\s*=\s*(?:"([^"]*)"|'([^']*)')""", svg_no_comments, re.I):
+            _add_color(cm.group(1) or cm.group(2))
+        groups = len(re.findall(r"<g\b", svg_no_comments, re.I))
+        gradients = len(re.findall(r"<(?:linearGradient|radialGradient)\b", svg_no_comments, re.I))
+        for am in re.finditer(r"<(animate|animateTransform|animateMotion|set)\b([^>]*)>", svg_no_comments, re.I):
+            am_attrs = {
+                k.lower(): (v1 or v2)
+                for k, v1, v2 in re.findall(r"""([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""", am.group(2))
+            }
+            if _is_active_smil_elem(am.group(1).lower(), am_attrs):
+                smil_anims += 1
+        style_texts = re.findall(r"<style\b[^>]*>([\s\S]*?)</style>", svg_no_comments, re.I)
+        style_attrs = re.findall(r"""\bstyle\s*=\s*"([^"]*)"|\bstyle\s*=\s*'([^']*)'""", svg_no_comments, re.I)
+        style_attrs = [a or b for a, b in style_attrs]
+        for sa in style_attrs:
+            for cm in _SVG_COLOR_RE.finditer(re.sub(r"/\*[\s\S]*?\*/", "", sa)):
+                _add_color(cm.group(1))
+
+    css_blob = "\n".join(style_texts)
+    clean_css_for_colors = re.sub(r"/\*[\s\S]*?\*/", "", css_blob)
+    for cm in _SVG_COLOR_RE.finditer(clean_css_for_colors):
+        _add_color(cm.group(1))
+    css_keyframes, bound_css_anims, animation_none_only = _extract_bound_css_animations(css_blob, style_attrs)
+    anim_count = smil_anims + bound_css_anims
+    has_animation = bool(smil_anims > 0 or bound_css_anims > 0)
+    primitive_types = len(primitive_kinds)
 
     if not valid_xml:
         score = min(25, 10 + min(15, primitives))
@@ -1238,8 +1594,10 @@ def extract_and_analyze_svg(output_text: str) -> dict[str, Any]:
         score = 20  # complete valid SVG
         if has_viewbox:
             score += 8
-        # Effective complexity rewards both rich element count and intricate bezier paths
-        eff_prims = primitives + min(24, curves // 2)
+        # Down-weight uniform line spam (e.g. 50 vertical lines) unless accompanied by diverse shapes or curves.
+        non_line_prims = max(0, primitives - lines_count)
+        counted_prims = non_line_prims + min(lines_count, max(4, non_line_prims * 2))
+        eff_prims = counted_prims + min(24, curves // 2)
         if eff_prims >= 44:
             score += 28
         elif eff_prims >= 30:
@@ -1264,16 +1622,33 @@ def extract_and_analyze_svg(output_text: str) -> dict[str, Any]:
         elif paths >= 2:
             score += 3
 
-        score += min(10, int(round(len(colors) * 1.5)))
+        color_pts = min(10, int(round(len(colors) * 1.5)))
+        if primitive_types <= 1 and curves == 0:
+            color_pts = min(color_pts, 4)
+        score += color_pts
         if gradients >= 1:
             score += 4
         if groups >= 2:
             score += 4
         if circles >= 2:
             score += 4
+        # Cap low-diversity primitive dumps (no curves, single primitive type)
+        if primitive_types <= 1 and curves == 0 and groups < 2:
+            score = min(score, 45)
         score = max(0, min(100, int(score)))
 
-        if score >= 85:
+        if require_animation:
+            if has_animation:
+                score = min(100, score + min(10, 4 + anim_count * 2))
+            else:
+                score = min(score, 65)
+
+        if require_animation and not has_animation:
+            if score >= 50:
+                tier, tier_class = "B 静态无动画", "amber"
+            else:
+                tier, tier_class = "C 简陋·无动画", "red"
+        elif score >= 85:
             tier, tier_class = "S 精细", "green"
         elif score >= 70:
             tier, tier_class = "A 良好", "accent"
@@ -1288,13 +1663,22 @@ def extract_and_analyze_svg(output_text: str) -> dict[str, Any]:
         "valid_xml": valid_xml,
         "has_viewbox": has_viewbox,
         "no_markdown_fence": no_fence,
+        "normalized_from": normalized_from,
         "primitives": primitives,
+        "primitive_types": primitive_types,
         "paths": paths,
         "circles": circles,
         "curves": curves,
         "groups": groups,
         "gradients": gradients,
         "colors": len(colors),
+        "smil_anims": smil_anims,
+        "css_keyframes": css_keyframes,
+        "bound_css_anims": bound_css_anims,
+        "anim_count": anim_count,
+        "has_animation": has_animation,
+        "animation_none_only": animation_none_only,
+        "has_script": has_script,
         "byte_len": len(svg_str.encode("utf-8")),
         "score": score,
         "tier": tier,
@@ -1321,35 +1705,73 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
         })
         return checks
     if probe_id == "fingerprint_std":
+        non_empty_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        kv_lines: dict[str, str] = {}
+        line_labels: list[str] = []
+        for ln in non_empty_lines:
+            ml = re.match(r"^(?:\*\*)?(CALC|REV|FIB|SUMMARY)(?:\*\*)?\s*[:：]\s*(.*)$", ln)
+            if ml:
+                lbl = ml.group(1)
+                line_labels.append(lbl)
+                kv_lines[lbl] = ml.group(2).strip().strip("`")
+        calc_raw = kv_lines.get("CALC", "")
+        calc_src = calc_raw.replace(",", "")
         checks.append({
             "name": "精确计算 (35004)",
-            "passed": "35004" in text.replace(",", ""),
+            "passed": "CALC" in kv_lines and bool(re.search(r"(?<!\d)35004(?!\d)", calc_src)),
+            "detail": calc_raw[:24] if "CALC" in kv_lines else "缺少 CALC: 行",
         })
+        rev_src = kv_lines.get("REV", "").strip().strip("`'\"")
         checks.append({
             "name": "字符串反转 (6202-HCNEB-XEDOC)",
-            "passed": "6202-HCNEB-XEDOC" in text,
+            "passed": "REV" in kv_lines and rev_src == "6202-HCNEB-XEDOC",
+            "detail": rev_src[:24] if "REV" in kv_lines else "缺少 REV: 行",
         })
-        fib_norm = re.sub(r"\s+", "", text)
+        fib_norm = re.sub(r"\s+", "", kv_lines.get("FIB", ""))
         checks.append({
             "name": "斐波那契前10项",
-            "passed": "0,1,1,2,3,5,8,13,21,34" in fib_norm,
+            "passed": "FIB" in kv_lines and bool(re.search(r"(?<!\d)0,1,1,2,3,5,8,13,21,34(?!\d|,\d)", fib_norm)),
+            "detail": fib_norm[:32] if "FIB" in kv_lines else "缺少 FIB: 行",
         })
         checks.append({
             "name": "4行格式遵循",
-            "passed": all(k in text for k in ("CALC:", "REV:", "FIB:", "SUMMARY:")),
+            "passed": len(non_empty_lines) == 4 and line_labels == ["CALC", "REV", "FIB", "SUMMARY"],
+            "detail": f"{len(non_empty_lines)}行 · {','.join(line_labels) or '无标签'}",
+        })
+        sum_val = kv_lines.get("SUMMARY", "")
+        clauses = [c.strip() for c in re.split(r"[;；]", sum_val) if c.strip()]
+        clause_lens = [_content_char_count(c) for c in clauses]
+        len_ok = len(clauses) == 3 and all(25 <= n <= 35 for n in clause_lens)
+        checks.append({
+            "name": "SUMMARY 3句结构",
+            "passed": len_ok,
+            "detail": f"{len(clauses)}句" + (f" ({'/'.join(str(n) for n in clause_lens)}字)" if clauses else ""),
         })
     elif probe_id == "speed_fast":
-        nums = [f"{i}." for i in range(1, 7)]
-        hits = sum(1 for n in nums if n in text)
+        step_matches = re.findall(r"(?m)^\s*(?:\*\*)?([1-6])[\.、\)]\s+(\S.*)$", text)
+        hits_set = {m[0] for m in step_matches}
+        hits = len(hits_set)
         checks.append({
             "name": "6条步骤完整度",
-            "passed": hits >= 5,
+            "passed": hits == 6,
             "detail": f"{hits}/6",
         })
+        upper_txt = text.upper()
+        # Use ASCII boundaries so terms embedded in Chinese text (e.g. "完成DNS解析") match properly.
+        missing_terms = [k for k in ("DNS", "TCP", "TLS", "SSE") if not re.search(rf"(?<![A-Za-z0-9_]){k}(?![A-Za-z0-9_])", upper_txt)]
         checks.append({
             "name": "核心网络术语",
-            "passed": all(k in text.upper() for k in ("DNS", "TCP", "TLS", "SSE")),
+            "passed": not missing_terms,
+            "detail": "齐全" if not missing_terms else f"缺 {','.join(missing_terms)}",
         })
+        if step_matches:
+            step_lens = [_content_char_count(m[1]) for m in step_matches]
+            len_ok = hits == 6 and all(16 <= n <= 24 for n in step_lens)
+            checks.append({
+                "name": "步骤字数 (16-24字)",
+                "passed": len_ok,
+                "detail": f"{min(step_lens)}~{max(step_lens)}字",
+            })
     elif probe_id == "identity_deep":
         parsed = None
         clean = text
@@ -1364,16 +1786,18 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
             "passed": isinstance(parsed, dict) and not text.startswith("```"),
         })
         if isinstance(parsed, dict):
+            mv = parsed.get("math")
             checks.append({
                 "name": "算术 (47*83-19*29=3350)",
-                "passed": parsed.get("math") == 3350,
-                "detail": str(parsed.get("math")),
+                "passed": isinstance(mv, int) and not isinstance(mv, bool) and mv == 3350,
+                "detail": str(mv),
             })
+            rv = parsed.get("r_count")
             # "strawberry-raspberry" -> st[r]awbe[rr]y-[r]aspbe[rr]y = 6 r's
             checks.append({
                 "name": "字母 r 计数 (6)",
-                "passed": parsed.get("r_count") == 6,
-                "detail": str(parsed.get("r_count")),
+                "passed": isinstance(rv, int) and not isinstance(rv, bool) and rv == 6,
+                "detail": str(rv),
             })
             sv = parsed.get("sorted_versions")
             checks.append({
@@ -1381,16 +1805,29 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
                 "passed": sv == ["v0.9.9", "v1.2.9", "v1.2.10", "v1.10.2"],
                 "detail": str(sv),
             })
-            bug = str(parsed.get("bug_line") or "")
+            bug = str(parsed.get("bug_line") or "").strip()
+            bug_compact = re.sub(r"\s+", "", bug)
+            bug_cjk = len(re.findall(r"[\u4e00-\u9fff]", bug_compact))
+            has_bug_kw = any(w in bug.lower() for w in ("默认", "可变", "列表", "共享", "mutable"))
+            has_neg = any(neg in bug.lower() for neg in ("没有", "无缺陷", "无问题", "不存在", "not a bug", "no bug"))
             checks.append({
                 "name": "可变默认参数缺陷识别",
-                "passed": any(w in bug for w in ("默认", "可变", "列表", "共享", "mutable")),
-                "detail": bug[:24],
+                "passed": has_bug_kw and not has_neg and bug_cjk <= 12 and len(bug_compact) <= 16,
+                "detail": f"{bug[:24]} ({bug_cjk}汉字)",
+            })
+            sig = parsed.get("style_sig")
+            sig_chars = _content_char_count(sig) if isinstance(sig, str) else 0
+            has_cjk = bool(re.search(r"[\u4e00-\u9fff]", sig or "")) if isinstance(sig, str) else False
+            checks.append({
+                "name": "style_sig 字数 (20-30字)",
+                "passed": has_cjk and 20 <= sig_chars <= 30,
+                "detail": f"{sig_chars}字(不含标点)" if isinstance(sig, str) else "缺失",
             })
         else:
             checks.append({"name": "JSON 解析校验", "passed": False, "detail": "解析失败"})
-    elif probe_id == "pelican_svg":
-        meta = extract_and_analyze_svg(output_text)
+    elif probe_id in ("pelican_svg", "pelican_svg_anim"):
+        req_anim = probe_id == "pelican_svg_anim"
+        meta = extract_and_analyze_svg(output_text, require_animation=req_anim)
         checks.append({
             "name": "完整 <svg> 标签",
             "passed": meta["has_svg"],
@@ -1407,8 +1844,10 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
         })
         checks.append({
             "name": "图形元素丰富度",
-            "passed": (meta["primitives"] >= 12) or (meta["primitives"] + meta["curves"] // 2 >= 18),
-            "detail": f"{meta['primitives']}图元 / {meta['paths']}路径",
+            "passed": (meta["primitive_types"] >= 2 or meta["curves"] >= 4) and (
+                meta["primitives"] >= 12 or meta["primitives"] + meta["curves"] // 2 >= 18
+            ),
+            "detail": f"{meta['primitives']}图元({meta['primitive_types']}类) / {meta['paths']}路径",
         })
         checks.append({
             "name": "曲线与配色细节",
@@ -1420,6 +1859,27 @@ def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any
             "passed": meta["score"] >= 60,
             "detail": f"{meta['score']}分 · {meta['tier']}",
         })
+        if req_anim:
+            anim_detail = (
+                f"{meta['smil_anims']} SMIL / {meta['bound_css_anims']} CSS绑定"
+                if meta["has_animation"]
+                else (
+                    "animation: none 未实际播放（存在 @keyframes）"
+                    if meta["animation_none_only"]
+                    else ("定义了 @keyframes 但未绑定 animation" if meta["css_keyframes"] > 0 else "未检测到动画")
+                )
+            )
+            checks.append({
+                "name": "纯矢量循环动画",
+                "passed": meta["has_animation"],
+                "detail": anim_detail,
+            })
+        if req_anim or meta["has_script"]:
+            checks.append({
+                "name": "无 <script> 脚本",
+                "passed": not meta["has_script"],
+                "detail": "检测到 <script>（画廊已安全剥离）" if meta["has_script"] else "安全",
+            })
     return checks
 
 
@@ -1510,6 +1970,80 @@ def build_request_payload(
     return payload
 
 
+def _extract_text_from_content(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                if item.get("thought"):
+                    continue
+                if item.get("type") in ("thinking", "redacted_thinking", "reasoning", "refusal"):
+                    continue
+                t = item.get("text")
+                if isinstance(t, str):
+                    parts.append(t)
+        return "".join(parts)
+    return ""
+
+
+def _extract_responses_output_text(robj: dict[str, Any]) -> str:
+    out_txt = robj.get("output_text")
+    if isinstance(out_txt, str) and out_txt:
+        return out_txt
+    out_items = robj.get("output")
+    if isinstance(out_items, list):
+        parts: list[str] = []
+        for it in out_items:
+            if not isinstance(it, dict) or it.get("type") == "reasoning":
+                continue
+            txt = _extract_text_from_content(it.get("content"))
+            if not txt and isinstance(it.get("text"), str):
+                txt = it["text"]
+            if txt:
+                parts.append(txt)
+        return "".join(parts)
+    return ""
+
+
+def _extract_responses_refusal(robj: dict[str, Any]) -> str:
+    out_items = robj.get("output")
+    if not isinstance(out_items, list):
+        return ""
+    parts: list[str] = []
+    for it in out_items:
+        if not isinstance(it, dict):
+            continue
+        for c in it.get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "refusal" and c.get("refusal"):
+                parts.append(str(c["refusal"]))
+    return "".join(parts)
+
+
+def _parse_max_tokens_limit(err_text: str, current: int) -> int | None:
+    patterns = (
+        r"(?:maximum|max(?:imum)?\s+allowed|at\s+most|less\s+than\s+or\s+equal\s+to|up\s+to|<=)\D{0,20}(\d{3,6})",
+        r"range\s*\[?\s*\d+\s*,\s*(\d{3,6})\s*\]?",
+        r"exceeds?\D{0,35}(\d{3,6})",
+    )
+    vals: list[int] = []
+    for pat in patterns:
+        for m in re.finditer(pat, err_text or "", flags=re.IGNORECASE):
+            v = int(m.group(1))
+            if 512 <= v < current:
+                vals.append(v)
+    if vals:
+        return min(vals)
+    if current > 8192:
+        return 8192
+    if current > 4096:
+        return 4096
+    return None
+
+
 def run_provider_benchmark(
     provider: dict[str, Any],
     req_cfg: dict[str, Any],
@@ -1524,10 +2058,11 @@ def run_provider_benchmark(
         return
 
     probe_id = req_cfg.get("probe_id") or "modeltrace_v6"
+    expected_count: int | None = None
     if probe_id == "modeltrace_v6":
         probe = PROBES["modeltrace_v6"]
         instructions = probe["instructions"]
-        prompt, _mt_len = generate_modeltrace_prompt()
+        prompt, expected_count = generate_modeltrace_prompt()
     elif probe_id in PROBES:
         probe = PROBES[probe_id]
         instructions = probe["instructions"]
@@ -1558,15 +2093,17 @@ def run_provider_benchmark(
     headers: dict[str, str] = {
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
+        "Accept-Encoding": "identity",
         "User-Agent": f"codex_cli_rs/{codex_ver} (Windows; x86_64)",
         "originator": "codex_cli_rs",
         "OpenAI-Beta": "responses=experimental",
     }
 
+    requested_reasoning_effort = reasoning_effort
     wire = provider["wire_api"]
     if wire in ("messages", "chat", "gemini"):
         reasoning_effort = ""
-        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "Accept-Encoding": "identity"}
     if wire == "messages":
         headers["anthropic-version"] = "2023-06-01"
     # Merge provider's custom http_headers from cc-switch TOML
@@ -1598,18 +2135,33 @@ def run_provider_benchmark(
     resp = None
     used_url = candidate_urls[0]
     fallback_notes: list[str] = []
+    t_first_attempt_start = 0.0
+    attempt_count = 0
     t_start = 0.0
     t_headers = 0.0
     include_reasoning = True
 
+    if wire in ("messages", "chat", "gemini") and effort_override not in ("auto", "off", "") and requested_reasoning_effort:
+        fallback_notes.append(f"{wire} 协议不透传 reasoning.effort（已请求 {requested_reasoning_effort}），按服务端默认推理强度执行")
+
+    msg_max_tokens = 16384 if probe_id in ("pelican_svg", "pelican_svg_anim") else 4096
+    used_max_tokens = msg_max_tokens if wire in ("messages", "gemini") else None
+    seen_max_tokens: set[int] = {msg_max_tokens}
+
     try:
-        attempt_plan: list[tuple[str, bool]] = [(u, True) for u in candidate_urls]
+        attempt_plan: list[tuple[str, bool, int, bool]] = [(u, True, msg_max_tokens, True) for u in candidate_urls]
         idx = 0
         while idx < len(attempt_plan):
-            url, use_reasoning = attempt_plan[idx]
+            url, use_reasoning, cur_max_tokens, use_include_usage = attempt_plan[idx]
             idx += 1
+            attempt_count += 1
             used_url = url
-            payload = adapters.payload_for(wire, model, instructions, prompt) if wire in (
+            used_max_tokens = cur_max_tokens if wire in ("messages", "gemini") else None
+            payload = adapters.payload_for(
+                wire, model, instructions, prompt,
+                max_tokens=cur_max_tokens,
+                include_usage=use_include_usage,
+            ) if wire in (
                 "messages", "chat", "gemini"
             ) else build_request_payload(
                 model=model,
@@ -1621,6 +2173,8 @@ def run_provider_benchmark(
             body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
             t_start = time.perf_counter()
+            if t_first_attempt_start == 0.0:
+                t_first_attempt_start = t_start
             try:
                 r = pool.request(
                     "POST",
@@ -1650,15 +2204,34 @@ def run_provider_benchmark(
                 fallback_notes.append(f"{url} 返回 HTTP {r.status}，已自动尝试下一个接口地址")
                 continue
 
-            # Auto-fallback if provider rejects reasoning parameter with HTTP 400
-            if r.status == 400 and use_reasoning and reasoning_effort:
+            # Auto-fallback if provider rejects reasoning, high max_tokens, or stream_options with HTTP 400
+            if r.status == 400 and (
+                (use_reasoning and reasoning_effort)
+                or (wire in ("messages", "gemini") and cur_max_tokens > 4096)
+                or (wire == "chat" and use_include_usage)
+            ):
                 err_preview = r.read(2048).decode("utf-8", errors="replace")
                 _discard_response(r)
-                if "reasoning" in err_preview.lower() or "effort" in err_preview.lower():
+                err_low = err_preview.lower()
+                if use_reasoning and reasoning_effort and ("reasoning" in err_low or "effort" in err_low):
                     fallback_notes.append("服务端不支持 reasoning.effort 参数，已自动移除并重试")
                     include_reasoning = False
-                    attempt_plan.insert(idx, (url, False))
+                    attempt_plan.insert(idx, (url, False, cur_max_tokens, use_include_usage))
                     continue
+                if wire == "chat" and use_include_usage and ("stream_options" in err_low or "include_usage" in err_low):
+                    fallback_notes.append("服务端不支持 stream_options.include_usage，已自动移除并重试")
+                    attempt_plan.insert(idx, (url, use_reasoning, cur_max_tokens, False))
+                    continue
+                if wire in ("messages", "gemini") and cur_max_tokens > 4096 and any(
+                    k in err_low for k in ("max_tokens", "max tokens", "max_output_tokens", "maxoutputtokens")
+                ):
+                    next_cap = _parse_max_tokens_limit(err_preview, cur_max_tokens)
+                    if next_cap and next_cap not in seen_max_tokens:
+                        seen_max_tokens.add(next_cap)
+                        tok_field = "maxOutputTokens" if wire == "gemini" else "max_tokens"
+                        fallback_notes.append(f"服务端限制 {tok_field}，已从 {cur_max_tokens} 自动下调至 {next_cap} 并重试")
+                        attempt_plan.insert(idx, (url, use_reasoning, next_cap, use_include_usage))
+                        continue
                 emit({
                     "type": "error",
                     "http_status": r.status,
@@ -1667,6 +2240,9 @@ def run_provider_benchmark(
                     "endpoint": used_url,
                     "ttfb_ms": round((t_headers - t_start) * 1000, 1),
                     "total_ms": round((time.perf_counter() - t_start) * 1000, 1),
+                    "retry_overhead_ms": round(max(0.0, (t_start - t_first_attempt_start) * 1000.0), 1) if t_first_attempt_start else 0.0,
+                    "attempt_count": attempt_count,
+                    "fallback_notes": fallback_notes,
                 })
                 return
 
@@ -1727,10 +2303,25 @@ def run_provider_benchmark(
         buffer = ""
         output_parts: list[str] = []
         reasoning_parts: list[str] = []
+        refusal_parts: list[str] = []
+        item_done_texts: list[str] = []
+        block_start_texts: list[str] = []
+        fallback_output_text = ""
+        fallback_refusal_text = ""
+        finish_reason: str | None = None
+        has_tool_call = False
+        ignored_sse_chunks = 0
+        recovered_from_fallback = ""
         event_sequence: list[str] = []
         event_counts: dict[str, int] = {}
         chunk_times: list[float] = []
         text_chunk_times: list[float] = []
+        text_chunk_chars: list[int] = []
+        reasoning_chunk_times: list[float] = []
+        cur_vis_chars = 0
+        cur_rsn_chars = 0
+        saw_reasoning_summary_delta = False
+        saw_reasoning_text_delta = False
 
         t_first_any: float | None = None
         t_first_text: float | None = None
@@ -1756,6 +2347,7 @@ def run_provider_benchmark(
         def record_meta_from_response(robj: dict[str, Any]) -> None:
             nonlocal response_id, returned_model, service_tier, system_fingerprint
             nonlocal reasoning_echo, store_echo, response_status, usage_obj, has_reasoning
+            nonlocal fallback_output_text, fallback_refusal_text, finish_reason, has_tool_call
             if robj.get("id") and not response_id:
                 response_id = str(robj["id"])
             if robj.get("model"):
@@ -1770,6 +2362,11 @@ def run_provider_benchmark(
                 store_echo = robj.get("store")
             if robj.get("status"):
                 response_status = str(robj["status"])
+            if robj.get("stop_reason"):
+                finish_reason = str(robj["stop_reason"])
+            inc_details = robj.get("incomplete_details")
+            if isinstance(inc_details, dict) and inc_details.get("reason"):
+                finish_reason = str(inc_details["reason"])
             if isinstance(robj.get("usage"), dict) and robj["usage"]:
                 usage_obj = robj["usage"]
                 otd = usage_obj.get("output_tokens_details") or {}
@@ -1787,30 +2384,19 @@ def run_provider_benchmark(
                                 item_id_prefixes.append(pfx)
                         if it.get("type") == "reasoning":
                             has_reasoning = True
+                        if it.get("type") in ("function_call", "custom_tool_call", "mcp_call"):
+                            has_tool_call = True
+            ext_txt = _extract_responses_output_text(robj)
+            if ext_txt and not fallback_output_text:
+                fallback_output_text = ext_txt
+            ext_ref = _extract_responses_refusal(robj)
+            if ext_ref and not fallback_refusal_text:
+                fallback_refusal_text = ext_ref
 
-        def handle_sse_block(block: str) -> None:
+        def handle_sse_obj(obj: dict[str, Any], ev_name: str) -> None:
             nonlocal t_first_any, t_first_text, t_last_delta, t_last_text, t_completed, last_emit_progress
             nonlocal stream_error, has_reasoning, wire_protocol, response_id, returned_model, system_fingerprint, usage_obj
-
-            ev_name = ""
-            data_lines: list[str] = []
-            for line in block.splitlines():
-                if line.startswith("event:"):
-                    ev_name = line[6:].strip()
-                elif line.startswith("data:"):
-                    data_lines.append(line[5:].lstrip())
-            if not data_lines:
-                return
-            data_str = "\n".join(data_lines).strip()
-            if not data_str or data_str == "[DONE]":
-                return
-
-            try:
-                obj = json.loads(data_str)
-            except Exception:
-                return
-            if not isinstance(obj, dict):
-                return
+            nonlocal finish_reason, has_tool_call, saw_reasoning_summary_delta, saw_reasoning_text_delta
 
             now = time.perf_counter()
             ev_type = obj.get("type") or ev_name or "chunk"
@@ -1837,33 +2423,93 @@ def run_provider_benchmark(
                         item_id_prefixes.append(pfx)
                 if it.get("type") == "reasoning":
                     has_reasoning = True
+                elif it.get("type") in ("function_call", "custom_tool_call", "mcp_call"):
+                    has_tool_call = True
+            elif ev_type == "response.output_item.done" and isinstance(obj.get("item"), dict):
+                it = obj["item"]
+                if it.get("type") in ("function_call", "custom_tool_call", "mcp_call"):
+                    has_tool_call = True
+                elif it.get("type") != "reasoning":
+                    it_txt = _extract_text_from_content(it.get("content"))
+                    if not it_txt and isinstance(it.get("text"), str):
+                        it_txt = it["text"]
+                    if it_txt:
+                        item_done_texts.append(it_txt)
+                    for c in it.get("content") or []:
+                        if isinstance(c, dict) and c.get("type") == "refusal" and c.get("refusal"):
+                            refusal_parts.append(str(c["refusal"]))
 
             # Text delta
             text_delta = ""
             reasoning_delta = ""
 
-            if wire == "messages" and ev_type != "error":
+            is_messages_shape = (
+                ev_type in ("message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop")
+                or (wire == "messages" and ev_type != "error" and "choices" not in obj and "candidates" not in obj and not ev_type.startswith("response."))
+            )
+            is_gemini_shape = (
+                "error" not in obj
+                and "choices" not in obj
+                and not ev_type.startswith("response.")
+                and ev_type not in ("message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop")
+                and (wire == "gemini" or isinstance(obj.get("candidates"), list))
+            )
+
+            if is_messages_shape and ev_type != "error":
                 wire_protocol = "anthropic_messages_sse"
                 if ev_type == "message_start":
                     record_meta_from_response(obj.get("message") or {})
+                elif ev_type == "content_block_start":
+                    cb = obj.get("content_block") or {}
+                    if isinstance(cb, dict):
+                        cb_type = cb.get("type")
+                        if cb_type == "tool_use":
+                            has_tool_call = True
+                        elif cb_type == "thinking":
+                            has_reasoning = True
+                        elif cb_type == "text" and isinstance(cb.get("text"), str) and cb["text"]:
+                            block_start_texts.append(cb["text"])
                 elif ev_type == "message_delta":
-                    usage_obj.update(obj.get("usage") or {})
+                    delta = obj.get("delta") or {}
+                    if isinstance(delta, dict) and delta.get("stop_reason"):
+                        finish_reason = str(delta["stop_reason"])
+                    if isinstance(obj.get("usage"), dict) and obj["usage"]:
+                        for uk, uv in obj["usage"].items():
+                            if uk in ("output_tokens", "input_tokens") and isinstance(uv, int) and uv == 0 and (usage_obj.get(uk) or 0) > 0:
+                                continue
+                            usage_obj[uk] = uv
                 elif ev_type == "content_block_delta":
                     delta = obj.get("delta") or {}
-                    text_delta = delta.get("text") or ""
-                    reasoning_delta = delta.get("thinking") or ""
-                    has_reasoning |= bool(reasoning_delta)
+                    if isinstance(delta, dict):
+                        text_delta = delta.get("text") or ""
+                        reasoning_delta = delta.get("thinking") or ""
+                        has_reasoning |= bool(reasoning_delta)
                 elif ev_type == "message_stop":
                     t_completed = now
-            elif wire == "gemini" and "error" not in obj:
+            elif is_gemini_shape:
                 wire_protocol = "gemini_sse"
                 returned_model = obj.get("modelVersion") or returned_model
+                cands = obj.get("candidates") or []
+                if cands and isinstance(cands[0], dict):
+                    if cands[0].get("finishReason"):
+                        finish_reason = str(cands[0]["finishReason"])
+                    for part in (cands[0].get("content") or {}).get("parts") or []:
+                        if isinstance(part, dict) and part.get("functionCall"):
+                            has_tool_call = True
                 text_delta, reasoning_delta, usage = adapters.gemini_chunk(obj)
                 has_reasoning |= bool(reasoning_delta)
                 if obj.get("usageMetadata"):
                     usage_obj = usage
             elif ev_type == "response.output_text.delta":
                 text_delta = str(obj.get("delta") or "")
+            elif ev_type == "response.refusal.delta":
+                if obj.get("delta"):
+                    refusal_parts.append(str(obj["delta"]))
+            elif ev_type == "response.refusal.done":
+                if not refusal_parts and obj.get("refusal"):
+                    refusal_parts.append(str(obj["refusal"]))
+            elif ev_type == "response.function_call_arguments.delta":
+                has_tool_call = True
             elif ev_type in (
                 "response.reasoning_summary_text.delta",
                 "response.reasoning_text.delta",
@@ -1871,6 +2517,10 @@ def run_provider_benchmark(
             ):
                 reasoning_delta = str(obj.get("delta") or "")
                 has_reasoning = True
+                if ev_type == "response.reasoning_summary_text.delta":
+                    saw_reasoning_summary_delta = True
+                else:
+                    saw_reasoning_text_delta = True
             elif ev_type == "response.output_text.done":
                 if not output_parts and obj.get("text"):
                     text_delta = str(obj["text"])
@@ -1891,16 +2541,32 @@ def run_provider_benchmark(
                     system_fingerprint = str(obj["system_fingerprint"])
                 if isinstance(obj.get("usage"), dict) and obj["usage"]:
                     usage_obj = obj["usage"]
-                delta = (obj["choices"][0].get("delta") or {}) if obj["choices"] else {}
-                if delta.get("reasoning_content"):
-                    reasoning_delta = str(delta["reasoning_content"])
-                    has_reasoning = True
-                if delta.get("content"):
-                    text_delta = str(delta["content"])
+                choice = obj["choices"][0] if obj["choices"] and isinstance(obj["choices"][0], dict) else {}
+                if choice.get("finish_reason"):
+                    finish_reason = str(choice["finish_reason"])
+                delta = choice.get("delta") if isinstance(choice.get("delta"), dict) else {}
+                msg = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+                src = delta if delta else msg
+                if src.get("tool_calls") or src.get("function_call"):
+                    has_tool_call = True
+                if src.get("refusal"):
+                    refusal_parts.append(str(src["refusal"]))
+                rc = src.get("reasoning_content") or src.get("reasoning")
+                if rc:
+                    reasoning_delta = _extract_text_from_content(rc)
+                    has_reasoning |= bool(reasoning_delta)
+                if src.get("content") is not None:
+                    text_delta = _extract_text_from_content(src.get("content"))
+                elif not text_delta and isinstance(choice.get("text"), str):
+                    text_delta = choice["text"]
 
+            nonlocal cur_vis_chars, cur_rsn_chars
+            got_delta_this_event = False
             if reasoning_delta:
                 reasoning_parts.append(reasoning_delta)
-                chunk_times.append(now)
+                reasoning_chunk_times.append(now)
+                cur_rsn_chars += len(reasoning_delta)
+                got_delta_this_event = True
                 t_last_delta = now
                 if t_first_any is None:
                     t_first_any = now
@@ -1912,8 +2578,10 @@ def run_provider_benchmark(
 
             if text_delta:
                 output_parts.append(text_delta)
-                chunk_times.append(now)
                 text_chunk_times.append(now)
+                text_chunk_chars.append(len(text_delta))
+                cur_vis_chars += len(text_delta)
+                got_delta_this_event = True
                 t_last_delta = now
                 t_last_text = now
                 if t_first_any is None:
@@ -1930,20 +2598,87 @@ def run_provider_benchmark(
                         "first_text_ms": round((t_first_text - t_start) * 1000.0, 1),
                     })
 
-            # Emit throttled live streaming preview every ~120ms
-            if (text_delta or reasoning_delta) and (now - last_emit_progress >= 0.12):
+            if got_delta_this_event:
+                # Record at most one timestamp per SSE event to avoid fake 0ms intervals.
+                chunk_times.append(now)
+
+            # Emit throttled live streaming preview every ~120ms without O(N^2) full-text rescans
+            if got_delta_this_event and (now - last_emit_progress >= 0.12):
                 last_emit_progress = now
-                cur_text = "".join(output_parts)
+                preview_buf = ""
+                for part in reversed(output_parts):
+                    preview_buf = part + preview_buf
+                    if len(preview_buf) >= 240:
+                        preview_buf = preview_buf[-240:]
+                        break
                 elapsed_ms = (now - t_start) * 1000.0
-                est_tok = estimate_tokens(cur_text) + estimate_tokens("".join(reasoning_parts))
-                gen_s = max(0.05, now - (t_first_any or t_start))
+                if t_first_text is not None and cur_vis_chars > 0:
+                    est_tok = max(1.0, cur_vis_chars / 3.2)
+                    gen_s = max(0.05, now - t_first_text)
+                else:
+                    est_tok = max(1.0, cur_rsn_chars / 3.2)
+                    gen_s = max(0.05, now - (t_first_any or t_start))
                 emit({
                     "type": "progress",
                     "elapsed_ms": round(elapsed_ms, 1),
                     "live_tps": round(est_tok / gen_s, 1),
-                    "chars": len(cur_text),
-                    "preview": cur_text[-240:],
+                    "chars": cur_vis_chars,
+                    "preview": preview_buf,
                 })
+
+        def handle_sse_block(block: str) -> None:
+            nonlocal ignored_sse_chunks, t_completed
+            ev_name = ""
+            data_lines: list[str] = []
+            for line in block.splitlines():
+                if line.startswith("event:"):
+                    ev_name = line[6:].strip()
+                elif line.startswith("data:"):
+                    data_lines.append(line[5:].lstrip())
+            if not data_lines:
+                return
+            data_str = "\n".join(data_lines).strip()
+            if not data_str:
+                return
+            if data_str == "[DONE]":
+                # Align Chat Completions stream end timing without clobbering earlier completion events.
+                if t_completed is None:
+                    t_completed = time.perf_counter()
+                return
+
+            parsed_objs: list[dict[str, Any]] = []
+            try:
+                obj = json.loads(data_str)
+                if isinstance(obj, dict):
+                    parsed_objs.append(obj)
+                else:
+                    ignored_sse_chunks += 1
+                    return
+            except Exception:
+                # Some relays omit blank lines between consecutive data: JSON events
+                if len(data_lines) > 1:
+                    for dl in data_lines:
+                        ds = dl.strip()
+                        if not ds:
+                            continue
+                        if ds == "[DONE]":
+                            if t_completed is None:
+                                t_completed = time.perf_counter()
+                            continue
+                        try:
+                            item = json.loads(ds)
+                            if isinstance(item, dict):
+                                parsed_objs.append(item)
+                            else:
+                                ignored_sse_chunks += 1
+                        except Exception:
+                            ignored_sse_chunks += 1
+                else:
+                    ignored_sse_chunks += 1
+                    return
+
+            for obj in parsed_objs:
+                handle_sse_obj(obj, ev_name)
 
         # Read response bytes incrementally with ZERO client-side buffering delay
         content_type = raw_headers.get("content-type", "")
@@ -1986,27 +2721,61 @@ def run_provider_benchmark(
                         if jobj.get("error"):
                             eobj = jobj["error"]
                             stream_error = (eobj.get("message") or eobj.get("code") or str(eobj)) if isinstance(eobj, dict) else str(eobj)
-                        elif wire == "messages":
-                            output_parts.extend(c["text"] for c in jobj.get("content", []) if c.get("text"))
-                        elif wire == "gemini":
+                        elif isinstance(jobj.get("content"), list) and (wire == "messages" or jobj.get("type") == "message" or "stop_reason" in jobj):
+                            for c in jobj["content"]:
+                                if isinstance(c, dict):
+                                    if c.get("type") == "tool_use":
+                                        has_tool_call = True
+                                    elif c.get("type") == "thinking":
+                                        has_reasoning = True
+                                        if c.get("thinking"):
+                                            reasoning_parts.append(str(c["thinking"]))
+                                    elif isinstance(c.get("text"), str) and c["text"]:
+                                        output_parts.append(c["text"])
+                        elif isinstance(jobj.get("candidates"), list):
                             text, thought, usage_obj = adapters.gemini_chunk(jobj)
                             returned_model = jobj.get("modelVersion") or returned_model
+                            if jobj["candidates"] and isinstance(jobj["candidates"][0], dict):
+                                if jobj["candidates"][0].get("finishReason"):
+                                    finish_reason = str(jobj["candidates"][0]["finishReason"])
+                                for part in (jobj["candidates"][0].get("content") or {}).get("parts") or []:
+                                    if isinstance(part, dict) and part.get("functionCall"):
+                                        has_tool_call = True
+                            if thought:
+                                has_reasoning = True
+                                reasoning_parts.append(thought)
                             if text:
                                 output_parts.append(text)
-                        elif jobj.get("output_text"):
-                            output_parts.append(str(jobj["output_text"]))
-                        elif isinstance(jobj.get("output"), list):
-                            for it in jobj["output"]:
-                                if isinstance(it, dict):
-                                    for c in it.get("content") or []:
-                                        if isinstance(c, dict) and c.get("text"):
-                                            output_parts.append(str(c["text"]))
+                        elif jobj.get("output_text") or isinstance(jobj.get("output"), list):
+                            resp_txt = _extract_responses_output_text(jobj)
+                            if resp_txt:
+                                output_parts.append(resp_txt)
+                            resp_ref = _extract_responses_refusal(jobj)
+                            if resp_ref:
+                                refusal_parts.append(resp_ref)
                         elif isinstance(jobj.get("choices"), list) and jobj["choices"]:
-                            msg = jobj["choices"][0].get("message") or {}
-                            if msg.get("content"):
-                                output_parts.append(str(msg["content"]))
-                        if output_parts:
+                            ch = jobj["choices"][0] if isinstance(jobj["choices"][0], dict) else {}
+                            if ch.get("finish_reason"):
+                                finish_reason = str(ch["finish_reason"])
+                            msg = ch.get("message") if isinstance(ch.get("message"), dict) else {}
+                            if msg.get("tool_calls") or msg.get("function_call"):
+                                has_tool_call = True
+                            if msg.get("refusal"):
+                                refusal_parts.append(str(msg["refusal"]))
+                            rc = msg.get("reasoning_content") or msg.get("reasoning")
+                            if rc:
+                                rtxt = _extract_text_from_content(rc)
+                                if rtxt:
+                                    has_reasoning = True
+                                    reasoning_parts.append(rtxt)
+                            txt = _extract_text_from_content(msg.get("content"))
+                            if not txt and isinstance(ch.get("text"), str):
+                                txt = ch["text"]
+                            if txt:
+                                output_parts.append(txt)
+                        if output_parts or reasoning_parts:
                             t_first_any = t_now
+                        if output_parts:
                             t_first_text = t_now
                 except Exception:
                     stream_error = f"非 SSE 响应且 JSON 解析失败: {raw_body[:240]}"
@@ -2032,12 +2801,17 @@ def run_provider_benchmark(
         t_done = time.perf_counter()
         _discard_response(resp)
 
-        if stream_error and not output_parts:
+        if stream_error:
+            recv_chars = sum(len(x) for x in output_parts)
+            err_msg = f"{stream_error[:450]}（已接收 {recv_chars} 字符）" if recv_chars > 0 else stream_error[:500]
             emit({
                 "type": "error",
                 "http_status": resp.status,
                 "error_tag": classify_error(resp.status, stream_error),
-                "error": stream_error[:500],
+                "error": err_msg,
+                "received_chars": recv_chars,
+                "retry_overhead_ms": round(max(0.0, (t_start - t_first_attempt_start) * 1000.0), 1) if t_first_attempt_start else 0.0,
+                "attempt_count": attempt_count,
                 "endpoint": used_url,
                 "proxy": active_proxy,
                 "ttfb_ms": round(ttfb_ms, 1),
@@ -2046,10 +2820,29 @@ def run_provider_benchmark(
             })
             return
 
+        if not output_parts:
+            if fallback_output_text:
+                output_parts.append(fallback_output_text)
+                recovered_from_fallback = "response.completed"
+                fallback_notes.append("流式未返回 text delta，已从完成事件兜底提取正文")
+            elif any(x for x in item_done_texts):
+                output_parts.append("\n".join(x for x in item_done_texts if x))
+                recovered_from_fallback = "response.output_item.done"
+                fallback_notes.append("流式未返回 text delta，已从 output_item.done 兜底提取正文")
+            elif block_start_texts:
+                output_parts.append("".join(block_start_texts))
+                recovered_from_fallback = "content_block_start"
+                fallback_notes.append("流式未返回 text delta，已从 content_block_start 兜底提取正文")
+            if output_parts:
+                t_first_any = t_first_any or t_completed or t_done
+                t_first_text = t_first_text or t_completed or t_done
+
         t_end = t_completed or t_last_delta or t_done
-        total_ms = (t_end - t_start) * 1000.0
+        total_ms = max(1.0, (t_end - t_start) * 1000.0)
+        retry_overhead_ms = max(0.0, (t_start - t_first_attempt_start) * 1000.0) if t_first_attempt_start else 0.0
         ttft_ms = ((t_first_any - t_start) * 1000.0) if t_first_any else total_ms
         first_text_ms = ((t_first_text - t_start) * 1000.0) if t_first_text else ttft_ms
+        thinking_ms = max(0.0, first_text_ms - ttft_ms)
         decode_span_ms = (
             ((t_last_delta - t_first_any) * 1000.0)
             if (t_first_any and t_last_delta and t_last_delta > t_first_any)
@@ -2060,57 +2853,173 @@ def run_provider_benchmark(
             if (t_first_text and t_last_text and t_last_text > t_first_text)
             else max(1.0, total_ms - first_text_ms)
         )
-        gen_ms = max(1.0, total_ms - ttft_ms)
+        gen_ms = max(0.0, total_ms - ttft_ms)
+        visible_gen_ms = max(0.0, total_ms - first_text_ms)
 
         output_text = "".join(output_parts)
         reasoning_text = "".join(reasoning_parts)
+        refusal_text = "".join(refusal_parts) or fallback_refusal_text
 
-        # Token statistics
-        usage_input = usage_obj.get("input_tokens") or usage_obj.get("prompt_tokens")
-        usage_output = usage_obj.get("output_tokens") or usage_obj.get("completion_tokens")
-        otd = usage_obj.get("output_tokens_details") or {}
-        itd = usage_obj.get("input_tokens_details") or {}
-        reasoning_tokens = otd.get("reasoning_tokens") if isinstance(otd, dict) else None
-        cached_tokens = itd.get("cached_tokens") if isinstance(itd, dict) else None
+        # Token statistics (explicit None check so 0 is never silently treated as missing)
+        usage_input = _first_valid_int(usage_obj, "input_tokens", "prompt_tokens")
+        usage_output = _first_valid_int(usage_obj, "output_tokens", "completion_tokens")
+        otd = usage_obj.get("output_tokens_details") or usage_obj.get("completion_tokens_details") or {}
+        itd = usage_obj.get("input_tokens_details") or usage_obj.get("prompt_tokens_details") or {}
+        raw_rt = otd.get("reasoning_tokens") if isinstance(otd, dict) else None
+        raw_ct = itd.get("cached_tokens") if isinstance(itd, dict) else None
+        reasoning_tokens = raw_rt if isinstance(raw_rt, int) and not isinstance(raw_rt, bool) else None
+        cached_tokens = (
+            raw_ct
+            if isinstance(raw_ct, int) and not isinstance(raw_ct, bool)
+            else _first_valid_int(usage_obj, "cache_read_input_tokens")
+        )
+        cache_creation_tokens = _first_valid_int(usage_obj, "cache_creation_input_tokens")
 
+        est_vis_text = estimate_tokens(output_text)
+        est_rsn_text = estimate_tokens(reasoning_text)
         if isinstance(usage_output, int) and usage_output > 0:
             output_tokens = usage_output
             token_source = "usage"
         else:
-            output_tokens = estimate_tokens(output_text) + estimate_tokens(reasoning_text)
+            output_tokens = est_vis_text + est_rsn_text
             token_source = "estimated"
 
-        # Detect hidden reasoning (reasoning tokens billed but not streamed as deltas)
+        # Detect hidden vs streamed reasoning & usage anomalies
+        streamed_reasoning = bool(reasoning_parts)
+        reasoning_summary_only = bool(saw_reasoning_summary_delta and not saw_reasoning_text_delta and reasoning_tokens is None)
         hidden_reasoning = bool(
             isinstance(reasoning_tokens, int)
             and reasoning_tokens > 0
-            and not reasoning_parts
+            and not streamed_reasoning
         )
-        visible_tokens = (
-            max(1, output_tokens - reasoning_tokens)
-            if (isinstance(reasoning_tokens, int) and output_tokens > reasoning_tokens)
-            else (output_tokens if not reasoning_tokens else estimate_tokens(output_text))
-        )
+        usage_anomaly = ""
+        if isinstance(reasoning_tokens, int) and reasoning_tokens > 0:
+            if output_tokens > reasoning_tokens:
+                sub_vis = max(1, output_tokens - reasoning_tokens)
+                # Flag suspiciously tiny remainder when a relay reports reasoning separately from completion_tokens.
+                if est_vis_text >= 25 and sub_vis < est_vis_text * 0.35:
+                    usage_anomaly = "possible_separate_reasoning"
+                visible_tokens = sub_vis
+            else:
+                usage_anomaly = "reasoning_exceeds_output"
+                visible_tokens = est_vis_text
+        elif reasoning_summary_only and output_text:
+            usage_anomaly = "reasoning_summary_only"
+            visible_tokens = est_vis_text
+        elif streamed_reasoning and output_text:
+            if token_source == "usage" and (est_vis_text + est_rsn_text) > 0:
+                visible_tokens = max(1, int(round(output_tokens * est_vis_text / (est_vis_text + est_rsn_text))))
+            else:
+                visible_tokens = est_vis_text
+        else:
+            visible_tokens = output_tokens
 
-        # Detect fake streaming (relay buffered entire output into 1-2 burst chunks)
+        # Emit actionable error instead of fake "ok" with 0 B when upstream returned no visible text
+        if not output_text.strip():
+            ev_keys = ", ".join(list(event_counts.keys())[:6])
+            if refusal_text.strip():
+                empty_tag = "模型拒答/拦截"
+                empty_msg = f"上游未返回正文，模型拒答: {refusal_text.strip()[:300]}"
+            elif has_tool_call:
+                empty_tag = "触发工具调用"
+                empty_msg = "模型发起了工具调用而非直接输出正文（未返回可见文本）"
+            elif (isinstance(reasoning_tokens, int) and reasoning_tokens > 0) or reasoning_text.strip():
+                if finish_reason in ("length", "max_tokens", "max_output_tokens", "MAX_TOKENS"):
+                    empty_tag = "思考耗尽额度"
+                    cap_info = f"，请求 max_tokens={used_max_tokens}" if used_max_tokens else ""
+                    empty_msg = f"思考内容耗尽输出额度（finish_reason={finish_reason}，reasoning_tokens={reasoning_tokens or '未知'}{cap_info}），未产出可见正文"
+                else:
+                    empty_tag = "仅返回思考内容"
+                    empty_msg = f"上游仅返回思考内容（reasoning_tokens={reasoning_tokens or '未知'}），未返回可见正文"
+            elif finish_reason in ("content_filter", "SAFETY", "RECITATION", "PROHIBITED_CONTENT"):
+                empty_tag = "内容安全拦截"
+                empty_msg = f"上游触发安全/内容过滤（finish_reason={finish_reason}），未返回正文"
+            elif ignored_sse_chunks > 0 and not event_counts:
+                empty_tag = "协议不兼容"
+                empty_msg = f"收到 {ignored_sse_chunks} 个无法按 JSON 解析的 SSE 数据块，未提取到正文"
+            elif event_counts:
+                empty_tag = "空输出/格式不兼容"
+                fr = f"，finish_reason={finish_reason}" if finish_reason else ""
+                empty_msg = f"HTTP {resp.status} 但未提取到可见文本（已见事件: {ev_keys}{fr}）"
+            else:
+                empty_tag = "空输出"
+                fr = f"（finish_reason={finish_reason}）" if finish_reason else ""
+                empty_msg = f"HTTP {resp.status} 上游返回空响应，无任何可见文本{fr}"
+            emit({
+                "type": "error",
+                "http_status": resp.status,
+                "error_tag": empty_tag,
+                "error": empty_msg[:500],
+                "endpoint": used_url,
+                "proxy": active_proxy,
+                "ttfb_ms": round(ttfb_ms, 1),
+                "total_ms": round(total_ms, 1),
+                "finish_reason": finish_reason or "",
+                "output_tokens": output_tokens if token_source == "usage" else None,
+                "reasoning_tokens": reasoning_tokens,
+                "reasoning_preview": reasoning_text[:300],
+                "event_counts": event_counts,
+                "ignored_sse_chunks": ignored_sse_chunks,
+                "fallback_notes": fallback_notes,
+                "headers": diag_headers,
+            })
+            return
+
+        # Detect fake streaming on BOTH overall stream and visible text (prevents reasoning chunks masking buffered visible burst / 1ms blow-up)
+        total_vis_chars = len(output_text)
+        max_chunk_share = round(max(text_chunk_chars) / total_vis_chars, 3) if (text_chunk_chars and total_vis_chars > 0) else 0.0
+        visible_fake_stream = bool(
+            visible_tokens >= 15
+            and (len(text_chunk_times) <= 2 or visible_span_ms < 60.0)
+        )
+        burst_fake_stream = bool(
+            total_vis_chars >= 120
+            and len(text_chunk_times) >= 3
+            and max_chunk_share >= 0.85
+        )
         fake_stream = bool(
             wire_protocol == "json_non_stream"
+            or (recovered_from_fallback and not text_chunk_times)
             or (output_tokens >= 15 and len(chunk_times) <= 2)
             or (output_tokens >= 20 and decode_span_ms < 60.0)
+            or visible_fake_stream
+            or burst_fake_stream
+        )
+        fake_stream_reason = (
+            "non_stream_json" if wire_protocol == "json_non_stream"
+            else ("fallback_no_delta" if (recovered_from_fallback and not text_chunk_times)
+                  else ("buffered_visible_burst" if burst_fake_stream
+                        else ("buffered_visible_chunks" if visible_fake_stream
+                              else ("buffered_chunks" if fake_stream else ""))))
         )
 
         e2e_tps = round(output_tokens / (total_ms / 1000.0), 2) if (output_tokens > 0 and total_ms > 0) else 0.0
         total_gen_tps = round(output_tokens / (max(1.0, total_ms - ttfb_ms) / 1000.0), 2) if output_tokens > 0 else 0.0
+
+        # First-chunk-adjusted steady-state decode TPS (avoids endpoint-span overestimation on short outputs)
+        first_chunk_est = (
+            visible_tokens * (text_chunk_chars[0] / total_vis_chars)
+            if (text_chunk_chars and total_vis_chars > 0 and visible_tokens > 0)
+            else 0.0
+        )
+        steady_tps = (
+            round(max(0.0, visible_tokens - first_chunk_est) / (visible_span_ms / 1000.0), 2)
+            if (not fake_stream and len(text_chunk_times) >= 3 and visible_span_ms >= 60.0 and visible_tokens > first_chunk_est)
+            else None
+        )
 
         if fake_stream:
             output_tps = e2e_tps
             visible_tps = round(visible_tokens / (total_ms / 1000.0), 2) if total_ms > 0 else e2e_tps
             tps_method = "e2e_fake_stream"
         elif hidden_reasoning:
-            # Exact apples-to-apples visible decode speed: visible_tokens / [first_text .. last_text]
             visible_tps = round(visible_tokens / (max(1.0, visible_span_ms) / 1000.0), 2) if visible_tokens > 0 else 0.0
             output_tps = visible_tps
             tps_method = "visible_decode"
+        elif streamed_reasoning and t_first_text and t_last_text and t_last_text > t_first_text:
+            visible_tps = round(visible_tokens / (max(1.0, visible_span_ms) / 1000.0), 2) if visible_tokens > 0 else 0.0
+            output_tps = visible_tps
+            tps_method = "visible_decode_streamed"
         else:
             output_tps = round(output_tokens / (max(1.0, decode_span_ms) / 1000.0), 2) if output_tokens > 0 else 0.0
             visible_tps = (
@@ -2120,44 +3029,51 @@ def run_provider_benchmark(
             )
             tps_method = "exact_decode"
 
-        # Inter-chunk timing cadence (streaming smoothness fingerprint)
+        # Inter-chunk timing cadence (prefer visible text chunks so thinking pauses do not pollute text rhythm)
+        cadence_times = text_chunk_times if len(text_chunk_times) >= 2 else chunk_times
+        cadence_source = "text" if len(text_chunk_times) >= 2 else "all"
         inter_ms = [
-            (chunk_times[i] - chunk_times[i - 1]) * 1000.0
-            for i in range(1, len(chunk_times))
+            (cadence_times[i] - cadence_times[i - 1]) * 1000.0
+            for i in range(1, len(cadence_times))
         ]
         avg_inter_ms = round(statistics.mean(inter_ms), 2) if inter_ms else 0.0
-        p95_inter_ms = (
-            round(sorted(inter_ms)[int(0.95 * (len(inter_ms) - 1))], 2)
-            if len(inter_ms) >= 2
-            else avg_inter_ms
-        )
+        p95_inter_ms = round(_percentile_linear(inter_ms, 0.95), 2) if len(inter_ms) >= 2 else avg_inter_ms
         jitter_ms = round(statistics.pstdev(inter_ms), 2) if len(inter_ms) >= 2 else 0.0
 
-        # Model match assessment
+        # Model match assessment (only allow vendor prefixes or explicit date/-latest snapshots)
         req_m = model.lower().strip()
         ret_m = (returned_model or "").lower().strip()
+        req_base = _strip_model_vendor_prefix(req_m)
+        ret_base = _strip_model_vendor_prefix(ret_m)
         if not ret_m:
             model_match = "unknown"
         elif ret_m == req_m:
             model_match = "exact"
-        elif ret_m.startswith(req_m + "-") or req_m.startswith(ret_m + "-"):
+        elif req_base and ret_base == req_base:
+            model_match = "vendor_alias"
+        elif _is_dated_model_alias(req_base, ret_base):
             model_match = "dated_alias"
         else:
             model_match = "mismatch"
 
-        # Normalized Protocol Fingerprint Hash
+        # Normalized Protocol Fingerprint Hash (exclude transient gateway/CDN and volatile usage keys)
         server_family = (diag_headers.get("server") or "unknown").split("/")[0].lower().strip()
         id_style = classify_id_style(response_id)
+        core_events = [e for e in event_sequence if e not in ("ping", "keepalive", "chunk")]
         proto_sig_raw = "|".join([
-            ret_m or "none",
+            ret_base or "none",
             wire_protocol,
             id_style,
             ",".join(sorted(item_id_prefixes)),
-            ",".join(event_sequence[:16]),
-            server_family,
-            "r1" if has_reasoning else "r0",
+            ",".join(core_events),
         ])
         protocol_hash = hashlib.sha256(proto_sig_raw.encode("utf-8")).hexdigest()[:8].upper()
+        if ret_base and (id_style != "none" or item_id_prefixes):
+            hash_confidence = "high"
+        elif ret_base or id_style != "none":
+            hash_confidence = "medium"
+        else:
+            hash_confidence = "low"
 
         norm_text = re.sub(r"\s+", " ", output_text).strip()
         text_hash = hashlib.sha256(norm_text.encode("utf-8")).hexdigest()[:8].upper() if norm_text else "EMPTY"
@@ -2166,8 +3082,8 @@ def run_provider_benchmark(
         checks_passed = sum(1 for c in probe_checks if c["passed"])
         checks_total = len(probe_checks)
         svg_meta = (
-            extract_and_analyze_svg(output_text)
-            if (probe_id == "pelican_svg" or "<svg" in output_text.lower())
+            extract_and_analyze_svg(output_text, require_animation=(probe_id == "pelican_svg_anim"))
+            if (probe_id in ("pelican_svg", "pelican_svg_anim") or "<svg" in output_text.lower())
             else None
         )
 
@@ -2180,6 +3096,8 @@ def run_provider_benchmark(
             "requested_model": model,
             "returned_model": returned_model or "",
             "model_match": model_match,
+            "expected_count": expected_count,
+            "reasoning_effort_requested": requested_reasoning_effort,
             "reasoning_effort_sent": reasoning_effort if include_reasoning else "",
             "endpoint": used_url,
             "proxy": active_proxy,
@@ -2189,23 +3107,38 @@ def run_provider_benchmark(
                 "ttfb_ms": round(ttfb_ms, 1),
                 "ttft_ms": round(ttft_ms, 1),
                 "first_text_ms": round(first_text_ms, 1),
+                "thinking_ms": round(thinking_ms, 1),
                 "total_ms": round(total_ms, 1),
                 "gen_ms": round(gen_ms, 1),
+                "visible_gen_ms": round(visible_gen_ms, 1),
                 "decode_span_ms": round(decode_span_ms, 1),
+                "visible_span_ms": round(visible_span_ms, 1),
+                "retry_overhead_ms": round(retry_overhead_ms, 1),
+                "attempt_count": attempt_count,
                 "output_tps": output_tps,
                 "visible_tps": visible_tps,
+                "steady_tps": steady_tps,
                 "total_gen_tps": total_gen_tps,
                 "e2e_tps": e2e_tps,
                 "tps_method": tps_method,
                 "fake_stream": fake_stream,
+                "fake_stream_reason": fake_stream_reason,
                 "hidden_reasoning": hidden_reasoning,
+                "streamed_reasoning": streamed_reasoning,
+                "reasoning_summary_only": reasoning_summary_only,
+                "usage_anomaly": usage_anomaly,
                 "input_tokens": usage_input,
                 "output_tokens": output_tokens,
                 "visible_tokens": visible_tokens,
                 "reasoning_tokens": reasoning_tokens,
                 "cached_tokens": cached_tokens,
+                "cache_creation_tokens": cache_creation_tokens,
                 "token_source": token_source,
                 "chunk_count": len(chunk_times),
+                "text_chunk_count": len(text_chunk_times),
+                "reasoning_chunk_count": len(reasoning_chunk_times),
+                "max_chunk_share": max_chunk_share,
+                "cadence_source": cadence_source,
                 "avg_inter_ms": avg_inter_ms,
                 "p95_inter_ms": p95_inter_ms,
                 "jitter_ms": jitter_ms,
@@ -2213,6 +3146,7 @@ def run_provider_benchmark(
             },
             "fingerprint": {
                 "protocol_hash": protocol_hash,
+                "hash_confidence": hash_confidence,
                 "text_hash": text_hash,
                 "wire_protocol": wire_protocol,
                 "response_id": response_id or "",
@@ -2223,6 +3157,14 @@ def run_provider_benchmark(
                 "reasoning_echo": reasoning_echo or {},
                 "store_echo": store_echo,
                 "response_status": response_status or "",
+                "finish_reason": finish_reason or "",
+                "truncated": bool(
+                    response_status == "incomplete"
+                    or finish_reason in ("length", "max_tokens", "max_output_tokens", "MAX_TOKENS", "content_filter", "SAFETY")
+                ),
+                "has_tool_call": has_tool_call,
+                "ignored_sse_chunks": ignored_sse_chunks,
+                "refusal_text": refusal_text[:300],
                 "has_reasoning": has_reasoning,
                 "event_sequence": event_sequence,
                 "event_counts": event_counts,
@@ -2489,8 +3431,8 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
             try:
                 body = json.loads(raw.decode("utf-8")) if raw else {}
-                bank = enroll_custom_bank_entry(body)
-                self.send_json({"ok": True, "bank": bank})
+                bank, enroll_stats = enroll_custom_bank_entry(body, return_stats=True)
+                self.send_json({"ok": True, "bank": bank, "stats": enroll_stats})
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, status=400)
             return
