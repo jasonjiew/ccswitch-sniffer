@@ -1408,6 +1408,344 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
                 self.assertEqual(st_m["added_rounds"], 1)
 
 
+
+class BackendAuditRegressionTests(unittest.TestCase):
+    def test_adapters_defensive_parsing_and_gemini_thoughts_only(self):
+        # Malformed meta, non-dict config, bad URL port, whitespace auth token, case-variant format
+        row = dict(id="a1", name="BadMeta", is_current=0, category="", meta="{not-json")
+        self.assertEqual(server.adapters.read_provider("claude", row, "not-a-dict", False)["has_credential"], False)
+
+        row_ws = dict(id="a2", name="WSAuth", is_current=1, category="custom", meta=json.dumps({"apiFormat": "Anthropic"}))
+        cfg_ws = {"env": {"ANTHROPIC_BASE_URL": " https://relay.invalid ", "ANTHROPIC_AUTH_TOKEN": "   ", "ANTHROPIC_API_KEY": " sk-valid "}}
+        p_ws = server.adapters.read_provider("claude", row_ws, cfg_ws, private=True)
+        self.assertTrue(p_ws["has_credential"], p_ws)
+        self.assertEqual(p_ws["auth_type"], "api_key")
+        self.assertEqual(p_ws["_secrets"]["api_key"], "sk-valid")
+        self.assertEqual(p_ws["base_url"], "https://relay.invalid")
+
+        row_bad_port = dict(id="a3", name="BadPort", is_current=0, category="custom", meta="{}")
+        cfg_bad_port = {"api": "openai_chat", "npm": None, "options": {"baseURL": "http://example.com:abc/v1", "apiKey": "sk-x"}, "models": ["m1"]}
+        p_bp = server.adapters.read_provider("opencode", row_bad_port, cfg_bad_port, private=False)
+        self.assertFalse(p_bp["has_credential"])
+        self.assertEqual(p_bp["unavailable"], "请检查接口地址")
+
+        # parse_models_response skips non-string ids
+        parsed_models = server.adapters.parse_models_response([{"id": 123}, {"id": {"nested": True}}, {"id": "real-model"}, "str-model"], "chat")
+        self.assertEqual(parsed_models, ["real-model", "str-model"])
+
+        # gemini_chunk handles thoughts-only (candidatesTokenCount omitted), None content/parts, and bool tokens
+        txt, th, usage = server.adapters.gemini_chunk({
+            "candidates": [{"content": None}],
+            "usageMetadata": {"promptTokenCount": 10, "thoughtsTokenCount": 42, "totalTokenCount": 52},
+        })
+        self.assertEqual((txt, th), ("", ""))
+        self.assertEqual(usage["output_tokens"], 42)
+        self.assertEqual(usage["output_tokens_details"]["reasoning_tokens"], 42)
+
+        txt2, th2, usage2 = server.adapters.gemini_chunk({
+            "candidates": [None, {"content": {"parts": [{"text": None}, "bad", {"text": "ok"}]}}],
+            "usageMetadata": {"promptTokenCount": True, "candidatesTokenCount": False, "thoughtsTokenCount": True},
+        })
+        self.assertEqual((txt2, th2), ("", ""))
+        self.assertIsNone(usage2["input_tokens"])
+        self.assertIsNone(usage2["output_tokens"])
+
+    def test_messages_untyped_error_uppercase_ct_null_error_and_headers(self):
+        # 1. Messages SSE error object WITHOUT "type":"error" must NOT be swallowed
+        p_msg = dict(id="me", name="me", default_model="claude-sonnet-4-6", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="messages",
+                     has_credential=True, _secrets={"api_key": "sk-real", "http_headers": {"accept-encoding": "gzip", "authorization": "Bearer stale"}})
+        sse_err = ('data: ' + json.dumps({"error": {"type": "overloaded_error", "message": "server overloaded"}}) + '\n\n').encode()
+        ch = iter([sse_err, b""])
+        resp = SimpleNamespace(status=200, headers={"Content-Type": "TEXT/EVENT-STREAM; charset=utf-8"},
+                               chunked=False, read1=lambda _, **kw: next(ch), close=lambda: None, release_conn=lambda: None)
+        out = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp
+            server.run_provider_benchmark(p_msg, {"probe_id": "speed_fast"}, out.append)
+            sent_hdrs = pool.request.call_args.kwargs["headers"]
+        self.assertEqual(out[-1]["type"], "error", out[-1])
+        self.assertIn("overloaded", out[-1]["error"])
+        self.assertIn("fallback_notes", out[-1])
+        self.assertIn("attempt_count", out[-1])
+        self.assertIn("retry_overhead_ms", out[-1])
+        # Case-insensitive custom header dedup check
+        self.assertEqual([k for k in sent_hdrs if k.lower() == "accept-encoding"], ["accept-encoding"])
+
+        # 2. Messages message_delta with input_tokens: null preserves message_start input_tokens
+        sse_ok = (
+            'data: ' + json.dumps({"type": "message_start", "message": {"model": "claude-sonnet-4-6", "usage": {"input_tokens": 17}}}) + '\n\n'
+            'data: ' + json.dumps({"type": "content_block_delta", "delta": {"text": "hello"}}) + '\n\n'
+            'data: ' + json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": None, "output_tokens": 9}}) + '\n\n'
+            'data: {"type": "message_stop"}\n\n'
+        ).encode()
+        ch2 = iter([sse_ok, b""])
+        resp2 = SimpleNamespace(status=200, headers={"Content-Type": "TEXT/EVENT-STREAM"},
+                                chunked=False, read1=lambda _, **kw: next(ch2), close=lambda: None, release_conn=lambda: None)
+        out2 = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp2
+            server.run_provider_benchmark(p_msg, {"probe_id": "speed_fast"}, out2.append)
+        self.assertEqual(out2[-1]["type"], "done", out2[-1])
+        self.assertEqual(out2[-1]["metrics"]["input_tokens"], 17)
+        self.assertEqual(out2[-1]["metrics"]["output_tokens"], 9)
+
+        # 3. Gemini chunk with "error": null is still parsed normally
+        p_gem = dict(id="gn", name="gn", default_model="gemini-2.5-pro", auth_type="api_key",
+                     base_url="https://example.invalid", wire_api="gemini",
+                     has_credential=True, _secrets={"api_key": "sk-g"})
+        g_sse = ('data: ' + json.dumps({
+            "error": None, "modelVersion": "gemini-2.5-pro",
+            "candidates": [{"content": {"parts": [{"text": "gem-ok"}]}}],
+            "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 4},
+        }) + '\n\n').encode()
+        gch = iter([g_sse, b""])
+        resp_g = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"},
+                                 chunked=False, read1=lambda _, **kw: next(gch), close=lambda: None, release_conn=lambda: None)
+        out_g = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp_g
+            server.run_provider_benchmark(p_gem, {"probe_id": "speed_fast"}, out_g.append)
+        self.assertEqual(out_g[-1]["type"], "done", out_g[-1])
+        self.assertEqual(out_g[-1]["output_text"], "gem-ok")
+
+        # 4. cancel_event aborts streaming read cleanly without emitting done
+        cancel = threading.Event()
+        calls = {"n": 0}
+        def cancellable_read1(_, **kw):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                cancel.set()
+                return b'data: {"type":"response.output_text.delta","delta":"part"}\n\n'
+            raise AssertionError("should have stopped reading after cancel_event")
+        p_resp = dict(id="cx", name="cx", default_model="demo", auth_type="api_key",
+                      base_url="https://example.invalid", wire_api="responses",
+                      has_credential=True, _secrets={"api_key": "dummy"})
+        resp_c = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"},
+                                 chunked=False, read1=cancellable_read1, close=lambda: None, release_conn=lambda: None)
+        out_c = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = resp_c
+            server.run_provider_benchmark(p_resp, {"probe_id": "speed_fast"}, out_c.append, cancel_event=cancel)
+        self.assertFalse(any(e.get("type") == "done" for e in out_c))
+        self.assertEqual(calls["n"], 1)
+
+        # 5. Connection error and HTTP 500 include consistent diagnostic fields
+        out_ce = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.side_effect = OSError("boom")
+            server.run_provider_benchmark(p_resp, {"probe_id": "speed_fast"}, out_ce.append)
+        self.assertEqual(out_ce[-1]["attempt_count"], 1)
+        self.assertEqual(out_ce[-1]["fallback_notes"], [])
+        self.assertEqual(out_ce[-1]["retry_overhead_ms"], 0.0)
+
+        err_500 = SimpleNamespace(status=500, headers={}, read=lambda n=-1: b'{"error":{"message":"boom500"}}', close=lambda: None, release_conn=lambda: None)
+        out_500 = []
+        with patch.object(server, "make_http_pool") as pool:
+            pool.return_value = (pool, "direct")
+            pool.request.return_value = err_500
+            server.run_provider_benchmark(p_resp, {"probe_id": "speed_fast"}, out_500.append)
+        self.assertEqual(out_500[-1]["attempt_count"], 1)
+        self.assertEqual(out_500[-1]["fallback_notes"], [])
+        self.assertIn("boom500", out_500[-1]["error"])
+
+    def test_svg_security_colors_and_smil_edge_cases(self):
+        # DTD ENTITY rejected cleanly
+        bomb = '<!DOCTYPE svg [<!ENTITY x "a">]><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="10"/></svg>'
+        bm = server.extract_and_analyze_svg(bomb)
+        self.assertFalse(bm["valid_xml"])
+        self.assertIn("ENTITY", bm["parse_error"])
+
+        # Transparent hex8/hex4 ignored; malformed rgba does not crash; repeatCount="0.0" ignored
+        edge = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            '<rect fill="#ff000000"/><rect fill="#0f00"/><rect fill="rgba(10,20,30,1.2.3)"/>'
+            '<rect fill="#00ff00ff"/><circle cx="10" cy="10" r="5"/>'
+            '<animate attributeName="r" dur="1s" repeatCount="0.0"/></svg>'
+        )
+        em = server.extract_and_analyze_svg(edge, require_animation=True)
+        self.assertTrue(em["valid_xml"])
+        self.assertEqual(em["colors"], 1)
+        self.assertFalse(em["has_animation"])
+        self.assertEqual(em["smil_anims"], 0)
+
+    def test_custom_bank_storage_key_validation_and_safe_sync(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tmp_bank = root / "custom_bank.json"
+            seq = " ".join(str((i * 7) % 300 + 1) for i in range(100))
+            with patch.object(server, "CUSTOM_BANK_PATH", tmp_bank):
+                with self.assertRaises(ValueError):
+                    server.enroll_custom_bank_entry({"model_id": "m", "outputs": {"bad": 1}})
+                _, st1 = server.enroll_custom_bank_entry({
+                    "model_id": "openai/gpt-z", "outputs": [seq], "protocol_hash": "AAAA1111",
+                }, return_stats=True)
+                self.assertEqual(st1["storage_key"], "gpt-z")
+                _, st2 = server.enroll_custom_bank_entry({
+                    "model_id": "gpt-z", "outputs": [seq], "protocol_hash": "AAAA1111",
+                }, return_stats=True)
+                self.assertEqual(st2["storage_key"], "gpt-z")
+                self.assertEqual(st2["skipped_duplicates"], 1)
+
+            # safe_write_bytes concurrent writes leave no .tmp files
+            target = root / "concurrent.json"
+            errs = []
+            def writer(i):
+                try:
+                    for j in range(10):
+                        server.safe_write_bytes(target, json.dumps({"w": i, "j": j}).encode("utf-8"))
+                except Exception as e:
+                    errs.append(e)
+            threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+            self.assertEqual(errs, [])
+            self.assertEqual(list(root.glob("concurrent.json.*.tmp")), [])
+            self.assertIn("w", json.loads(target.read_text(encoding="utf-8")))
+
+            # sync_modeltrace_from_github refuses to overwrite bank when core fetch fails
+            mt_bank = root / "unified_bank.json"
+            mt_core = root / "fingerprint-core.js"
+            mt_bank.write_text('{"schema":"orig","models":[{"id":"m1"}],"v6_portable":{}}', encoding="utf-8")
+            mt_core.write_text("export const ORIG = 1;\n", encoding="utf-8")
+            good_bank = json.dumps({"schema": "new", "models": [{"id": "m2"}], "v6_portable": {}}).encode("utf-8")
+            def fake_sync(method, url, **kw):
+                if url.endswith("unified_bank.json"):
+                    return SimpleNamespace(status=200, data=good_bank)
+                return SimpleNamespace(status=500, data=b"error")
+            with patch.object(server, "MODELTRACE_DIR", root), \
+                 patch.object(server, "MODELTRACE_BANK", mt_bank), \
+                 patch.object(server, "MODELTRACE_CORE", mt_core), \
+                 patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.side_effect = fake_sync
+                with self.assertRaises(RuntimeError):
+                    server.sync_modeltrace_from_github("direct")
+            self.assertEqual(json.loads(mt_bank.read_text(encoding="utf-8"))["schema"], "orig")
+
+    def test_http_security_health_port_probes_count_and_watchdog(self):
+        srv = server.BenchmarkHTTPServer(("127.0.0.1", 0), server.BenchmarkHandler, auto_shutdown=True, idle_shutdown_grace=1.0)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            # Watchdog: extend(60) must NOT shorten an existing 90s deadline
+            srv.start_startup_watchdog(timeout=90.0)
+            dl_90 = srv._startup_deadline
+            srv.extend_startup_watchdog(60.0)
+            self.assertEqual(srv._startup_deadline, dl_90)
+            srv.cancel_timers()
+            # Watchdog: extend(60) DOES extend when shorter deadline is active
+            srv.start_startup_watchdog(timeout=10.0)
+            dl_10 = srv._startup_deadline
+            srv.extend_startup_watchdog(60.0)
+            self.assertGreater(srv._startup_deadline, dl_10 + 40.0)
+            srv.cancel_timers()
+
+            # /api/health returns actual bound ephemeral port
+            with urllib.request.urlopen(f"{base}/api/health", timeout=2) as r:
+                data = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(data["port"], port)
+                self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertIsNone(r.headers.get("Access-Control-Allow-Origin"))
+
+            # Loopback Origin is echoed with Vary: Origin
+            req_ok = urllib.request.Request(f"{base}/api/health", headers={"Origin": base})
+            with urllib.request.urlopen(req_ok, timeout=2) as r:
+                self.assertEqual(r.headers.get("Access-Control-Allow-Origin"), base)
+                self.assertEqual(r.headers.get("Vary"), "Origin")
+
+            # Non-loopback Origin, Origin: null, and non-loopback Host are blocked (403)
+            for hdrs in (
+                {"Origin": "https://evil.example"},
+                {"Origin": "null"},
+                {"Host": f"evil.example:{port}"},
+            ):
+                req_bad = urllib.request.Request(f"{base}/api/health", headers=hdrs)
+                with self.assertRaises(urllib.request.HTTPError) as ctx:
+                    urllib.request.urlopen(req_bad, timeout=2)
+                self.assertEqual(ctx.exception.code, 403, hdrs)
+
+            # Invalid Content-Length and non-object JSON body return 400; huge returns 413
+            import http.client
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            conn.request("POST", "/api/custom-bank", body=b"[]", headers={"Content-Type": "application/json"})
+            self.assertEqual(conn.getresponse().status, 400)
+            conn.close()
+
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            conn.putrequest("POST", "/api/custom-bank")
+            conn.putheader("Content-Length", "999999999")
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status, 413)
+            conn.close()
+
+            # Invalid app on /api/test/stream returns 400 (not 500)
+            req_app = urllib.request.Request(
+                f"{base}/api/test/stream",
+                method="POST",
+                data=json.dumps({"app": "bad_app", "provider_id": "x"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.request.HTTPError) as ctx:
+                urllib.request.urlopen(req_app, timeout=2)
+            self.assertEqual(ctx.exception.code, 400)
+
+            # _build_probes_response reflects live model_count (23 for current bank)
+            meta = server.get_modeltrace_meta()
+            probes = {p["id"]: p for p in server._build_probes_response(meta)}
+            self.assertIn(f"({meta['model_count']}模型·", probes["modeltrace_v6"]["name"])
+            self.assertIn(f"{meta['model_count']} 个模型基准库", probes["modeltrace_v6"]["description"])
+            self.assertEqual(meta["model_count"], 23)
+
+            # is_server_already_running verifies ok=True JSON and binds to ephemeral port when patched
+            with patch.object(server, "PORT", port):
+                self.assertTrue(server.is_server_already_running())
+        finally:
+            srv.shutdown_event.set()
+            srv.cancel_timers()
+            srv.shutdown()
+            srv.server_close()
+
+    def test_load_providers_handles_malformed_codex_record(self):
+        import sqlite3, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db_file = root / "cc-switch.db"
+            conn = sqlite3.connect(db_file)
+            conn.execute(
+                "CREATE TABLE providers (id TEXT, app_type TEXT, name TEXT, category TEXT, "
+                "is_current INTEGER, sort_index INTEGER, created_at TEXT, website_url TEXT, "
+                "notes TEXT, icon TEXT, icon_color TEXT, settings_config TEXT, meta TEXT, provider_type TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO providers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("p1", "codex", "BadList", "custom", 0, 0, "2026-01-01", "", "", "", "", "[]", "{}", "custom"),
+            )
+            conn.execute(
+                "INSERT INTO providers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("p2", "codex", "WSKey", "custom", 1, 1, "2026-01-02", "", "", "", "",
+                 json.dumps({"auth": {"OPENAI_API_KEY": "   "}, "config": 123, "modelCatalog": None}), "{}", "custom"),
+            )
+            conn.commit()
+            conn.close()
+            cfg_file = root / "app_config.json"
+            with patch.object(server, "APP_CONFIG_PATH", cfg_file), patch.object(server, "CC_SWITCH_DB", db_file):
+                provs = server.load_providers("codex")
+                self.assertEqual(len(provs), 2)
+                self.assertFalse(provs[0]["has_credential"])
+                self.assertFalse(provs[1]["has_credential"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

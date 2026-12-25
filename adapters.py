@@ -32,53 +32,82 @@ def _extract_model_names(raw):
     return out
 
 
+def _first_nonempty_str(*vals):
+    for v in vals:
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
 def read_provider(app, row, config, private):
-    env = config.get("env") or {}
-    opts = config.get("options") or {}
-    meta = json.loads(row["meta"] or "{}")
+    config = config if isinstance(config, dict) else {}
+    env = config.get("env") if isinstance(config.get("env"), dict) else {}
+    opts = config.get("options") if isinstance(config.get("options"), dict) else {}
+    try:
+        meta = json.loads(row["meta"] or "{}")
+    except Exception:
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    model_catalog = config.get("modelCatalog") if isinstance(config.get("modelCatalog"), dict) else {}
     headers = {}
     auth = "api_key"
     models = []
     if app in ("claude", "claude-desktop"):
         fmt = meta.get("apiFormat") or "anthropic"
-        url = env.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com"
-        key = env.get("ANTHROPIC_AUTH_TOKEN") or env.get("ANTHROPIC_API_KEY")
-        if env.get("ANTHROPIC_AUTH_TOKEN"):
+        url = _first_nonempty_str(env.get("ANTHROPIC_BASE_URL")) or "https://api.anthropic.com"
+        auth_tok = env.get("ANTHROPIC_AUTH_TOKEN")
+        if isinstance(auth_tok, str) and auth_tok.strip():
+            key = auth_tok.strip()
             auth = "bearer"
+        else:
+            api_key = env.get("ANTHROPIC_API_KEY")
+            key = api_key.strip() if isinstance(api_key, str) else ""
         models.append(env.get("ANTHROPIC_MODEL"))
         models += [v for k, v in env.items() if k.endswith("_MODEL") and
                    k.startswith(("ANTHROPIC_DEFAULT_", "CLAUDE_CODE_SUBAGENT"))]
         models += _extract_model_names(meta.get("claudeDesktopModelRoutes"))
-        models += _extract_model_names((config.get("modelCatalog") or {}).get("models"))
+        models += _extract_model_names(model_catalog.get("models"))
         models += _extract_model_names(config.get("models"))
         if not any(isinstance(m, str) and m.strip() for m in models):
             models.append("claude-sonnet-4-6")
     elif app == "gemini":
         fmt = "gemini"
-        url = env.get("GOOGLE_GEMINI_BASE_URL") or "https://generativelanguage.googleapis.com"
-        key = env.get("GEMINI_API_KEY") or env.get("GOOGLE_API_KEY")
+        url = _first_nonempty_str(env.get("GOOGLE_GEMINI_BASE_URL")) or "https://generativelanguage.googleapis.com"
+        key = _first_nonempty_str(env.get("GEMINI_API_KEY"), env.get("GOOGLE_API_KEY"))
         gcfg = config.get("config") if isinstance(config.get("config"), dict) else {}
         models = [env.get("GEMINI_MODEL"), gcfg.get("model"), config.get("model")]
         models += _extract_model_names(config.get("models"))
         if not any(isinstance(m, str) and m.strip() for m in models):
             models.append("gemini-2.5-flash")
     else:
-        fmt = config.get("api") or config.get("kind") or config.get("npm", "").removeprefix("@ai-sdk/")
-        url = opts.get("baseURL") or config.get("baseURL") or ""
-        key = opts.get("apiKey")
-        headers = opts.get("headers") or {}
+        raw_npm = config.get("npm")
+        fmt = config.get("api") or config.get("kind") or (
+            raw_npm.removeprefix("@ai-sdk/") if isinstance(raw_npm, str) else ""
+        )
+        url = _first_nonempty_str(opts.get("baseURL"), config.get("baseURL"))
+        raw_key = opts.get("apiKey")
+        key = raw_key.strip() if isinstance(raw_key, str) else ""
+        raw_headers = opts.get("headers")
+        headers = raw_headers if isinstance(raw_headers, dict) else {}
         models = _extract_model_names(config.get("models"))
-        models += _extract_model_names((config.get("modelCatalog") or {}).get("models"))
-    wire = FORMATS.get(fmt)
+        models += _extract_model_names(model_catalog.get("models"))
+    wire = FORMATS.get(fmt.strip().lower()) if isinstance(fmt, str) else None
     catalog = list(dict.fromkeys(m.strip().removesuffix("[1m]") for m in models
                                  if isinstance(m, str) and m.strip()))
-    parts = urlsplit(url)
+    bad_url = False
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        parts = None
+        bad_url = True
     issue = ""
     if not wire:
         issue = "暂不支持此接口协议"
-    elif not isinstance(key, str) or not key.strip() or key.startswith(("{env:", "${", "PROXY_MANAGED")):
+    elif not key or key.startswith(("{env:", "${", "PROXY_MANAGED")):
         issue = "无可用 API 密钥"
-    elif parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query or parts.fragment:
+    elif bad_url or parts is None or parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query or parts.fragment:
         issue = "请检查接口地址"
         url = ""
     elif not catalog:
@@ -94,9 +123,10 @@ def read_provider(app, row, config, private):
 
 
 def endpoints(base, wire, model):
+    base = (base or "").rstrip("/")
     if wire == "gemini":
         root = base if base.endswith(("/v1beta", "/v1")) else base + "/v1beta"
-        return [root + "/models/" + quote(model.removeprefix("models/"), safe="") +
+        return [root + "/models/" + quote((model or "").removeprefix("models/"), safe="") +
                 ":streamGenerateContent?alt=sse"]
     suffix = "/messages" if wire == "messages" else "/chat/completions"
     if base.endswith(suffix):
@@ -142,7 +172,8 @@ def parse_models_response(data, wire):
                     m in ("generateContent", "streamGenerateContent") for m in methods
                 ):
                     continue
-            mid = str(item.get("id") or item.get("slug") or item.get("model") or item.get("name") or "").strip()
+            raw_mid = item.get("id") or item.get("slug") or item.get("model") or item.get("name")
+            mid = raw_mid.strip() if isinstance(raw_mid, str) else ""
         else:
             continue
         if wire == "gemini":
@@ -171,30 +202,41 @@ def payload_for(wire, model, instructions, prompt, max_tokens=4096, include_usag
     return body
 
 
+def _is_real_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def gemini_chunk(obj):
-    candidates = obj.get("candidates") or []
-    parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
-    usage = obj.get("usageMetadata") or {}
+    if not isinstance(obj, dict):
+        return ("", "", dict(input_tokens=None, output_tokens=None))
+    candidates = obj.get("candidates") if isinstance(obj.get("candidates"), list) else []
+    first = candidates[0] if candidates and isinstance(candidates[0], dict) else {}
+    content = first.get("content") if isinstance(first.get("content"), dict) else {}
+    parts = content.get("parts") if isinstance(content.get("parts"), list) else []
+    usage = obj.get("usageMetadata") if isinstance(obj.get("usageMetadata"), dict) else {}
     out_usage = dict(
-        input_tokens=usage.get("promptTokenCount"),
-        output_tokens=usage.get("candidatesTokenCount"),
+        input_tokens=usage.get("promptTokenCount") if _is_real_int(usage.get("promptTokenCount")) else None,
+        output_tokens=usage.get("candidatesTokenCount") if _is_real_int(usage.get("candidatesTokenCount")) else None,
     )
     cached_tok = usage.get("cachedContentTokenCount")
-    if isinstance(cached_tok, int) and not isinstance(cached_tok, bool) and cached_tok >= 0:
+    if _is_real_int(cached_tok) and cached_tok >= 0:
         out_usage["input_tokens_details"] = {"cached_tokens": cached_tok}
     thoughts = usage.get("thoughtsTokenCount")
     total_tok = usage.get("totalTokenCount")
-    if isinstance(thoughts, int) and not isinstance(thoughts, bool) and thoughts > 0:
+    if _is_real_int(thoughts) and thoughts > 0:
         out_usage["output_tokens_details"] = {"reasoning_tokens": thoughts}
         cand_tok = out_usage["output_tokens"]
-        prompt_tok = out_usage["input_tokens"] if isinstance(out_usage["input_tokens"], int) else 0
+        prompt_tok = out_usage["input_tokens"] if _is_real_int(out_usage["input_tokens"]) else 0
         # Avoid double-counting when a compatible relay already folded thoughts into candidatesTokenCount.
         already_included = (
-            isinstance(total_tok, int) and isinstance(cand_tok, int)
+            _is_real_int(total_tok) and _is_real_int(cand_tok)
             and total_tok >= prompt_tok and (prompt_tok + cand_tok) >= total_tok
         )
-        if isinstance(cand_tok, int) and not already_included:
+        if cand_tok is None:
+            if not (_is_real_int(total_tok) and total_tok == prompt_tok):
+                out_usage["output_tokens"] = thoughts
+        elif not already_included:
             out_usage["output_tokens"] = cand_tok + thoughts
-    return ("".join(p.get("text", "") for p in parts if not p.get("thought")),
-            "".join(p.get("text", "") for p in parts if p.get("thought")),
-            out_usage)
+    text_out = "".join(p["text"] for p in parts if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str))
+    thought_out = "".join(p["text"] for p in parts if isinstance(p, dict) and p.get("thought") and isinstance(p.get("text"), str))
+    return (text_out, thought_out, out_usage)

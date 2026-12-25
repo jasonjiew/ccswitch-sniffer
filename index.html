@@ -173,6 +173,15 @@
     .sc-card[data-preset="checkup"].running .sc-run-btn,
     .sc-card[data-preset="pelican"].active .sc-run-btn,
     .sc-card[data-preset="pelican"].running .sc-run-btn { color: #090d14; }
+    [data-theme="light"] .sc-card[data-preset="fast"] .sc-state-badge,
+    [data-theme="light"] .sc-card[data-preset="checkup"] .sc-state-badge,
+    [data-theme="light"] .sc-card[data-preset="pelican"] .sc-state-badge,
+    [data-theme="light"] .sc-card[data-preset="fast"].active .sc-run-btn,
+    [data-theme="light"] .sc-card[data-preset="fast"].running .sc-run-btn,
+    [data-theme="light"] .sc-card[data-preset="checkup"].active .sc-run-btn,
+    [data-theme="light"] .sc-card[data-preset="checkup"].running .sc-run-btn,
+    [data-theme="light"] .sc-card[data-preset="pelican"].active .sc-run-btn,
+    [data-theme="light"] .sc-card[data-preset="pelican"].running .sc-run-btn { color: #fff; }
     .sc-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .sc-desc { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; }
     .sc-meta { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin-top: 4px; }
@@ -314,9 +323,10 @@
     .star-btn.is-base { color: var(--amber); }
 
     /* Charts */
-    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; }
+    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 14px; }
     .chart-body { padding: 12px 14px; }
     .bar-row { display: grid; grid-template-columns: 140px 1fr 88px; gap: 10px; align-items: center; margin-bottom: 9px; font-size: 12px; }
+    @media (max-width: 600px) { .bar-row { grid-template-columns: 96px 1fr 74px; gap: 6px; } }
     .bar-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
     .bar-rail { height: 18px; background: var(--bg-input); border-radius: 5px; overflow: hidden; display: flex; border: 1px solid var(--border-soft); }
     .bar-seg-ttft { background: linear-gradient(90deg, #d97706, #f59e0b); height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; font-weight: 700; overflow: hidden; }
@@ -326,7 +336,7 @@
     .bar-val { text-align: right; font-family: var(--mono); font-weight: 600; }
 
     /* Fingerprint & ModelTrace */
-    .cluster-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; padding: 12px 14px; }
+    .cluster-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; padding: 12px 14px; }
     .cluster-box { background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
     .mt-model-list { display: flex; flex-wrap: wrap; gap: 5px; padding: 9px 14px; border-bottom: 1px solid var(--border-soft); background: var(--bg-input); }
     .mt-bar-row { display: grid; grid-template-columns: 138px 1fr 72px; gap: 8px; align-items: center; font-size: 11px; margin-bottom: 5px; }
@@ -352,7 +362,7 @@
     [data-theme="light"] .diff-add { color: #15803d; }
 
     /* Live Streams */
-    .stream-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+    .stream-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; }
     .stream-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
     .stream-card-head { padding: 9px 12px; border-bottom: 1px solid var(--border-soft); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .stream-card-body { padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; min-height: 110px; max-height: 240px; overflow: auto; background: var(--bg-input); }
@@ -360,7 +370,7 @@
 
     /* Pelican SVG Gallery & Lightbox */
     .svg-gallery-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(355px, 1fr)); gap: 14px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(355px, 100%), 1fr)); gap: 14px;
     }
     .svg-card {
       background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
@@ -512,8 +522,8 @@
         <button class="btn" id="btnOpenBankModal" style="border-color:rgba(167,139,250,0.45);color:var(--purple);" title="从 GitHub 更新 ModelTrace 公开指纹库，或把你自己的官方实测录入本地基准库">🔄 更新指纹库</button>
         <button class="btn" id="btnExportHtml" title="导出不含任何密钥的纯静态 HTML 测速报告">⬇ 导出 HTML</button>
         <button class="btn" id="btnExportJson" title="导出 JSON">⬇ JSON</button>
-        <button class="btn" id="btnTheme" title="切换浅色/深色主题">◐</button>
-        <button class="btn" id="btnShutdown" style="color:var(--text-muted);" title="关闭本地后台测速服务进程">⏻</button>
+        <button class="btn" id="btnTheme" title="切换浅色/深色主题" aria-label="切换浅色/深色主题">◐</button>
+        <button class="btn" id="btnShutdown" style="color:var(--text-muted);" title="关闭本地后台测速服务进程" aria-label="关闭本地后台测速服务进程">⏻</button>
       </div>
     </header>
 
@@ -538,7 +548,7 @@
       <div class="sc-card" data-preset="modeltrace">
         <div>
           <div class="sc-title">🧬 ModelTrace 深度验真 <span class="pill purple">公开库</span> <span class="sc-state-badge" data-sc-badge="modeltrace">✓ 已选</span></div>
-          <div class="sc-desc">用 22 模型公开基准库 3 轮联合开集归因，揪出调包与跨家族换皮</div>
+          <div class="sc-desc">用 <span id="mtCardModelCount"></span>公开基准模型 3 轮联合开集归因，揪出调包与跨家族换皮</div>
           <div class="sc-meta">ModelTrace v6 · low 推理 · 3 轮 · 并发 1</div>
         </div>
         <button class="btn sm sc-run-btn" data-preset="modeltrace">▶ 测</button>
@@ -717,7 +727,7 @@
           <table>
             <thead>
               <tr>
-                <th style="width:30px;"><input type="checkbox" id="chkAll" checked /></th>
+                <th style="width:30px;"><input type="checkbox" id="chkAll" checked aria-label="全选或取消全选可测厂商" /></th>
                 <th style="width:34px;text-align:center;">#</th>
                 <th>厂商（点 ★ 设为基准）</th>
                 <th>测试模型（可逐行切换）</th>
@@ -808,7 +818,7 @@
           </div>
           <div class="svg-gallery-grid" id="svgGalleryGrid">
             <div class="empty-state" style="grid-column:1/-1;">
-              点击顶部「🐦 鹈鹕骑车 SVG 盲测」或右上角「▶ 运行鹈鹕盲测」，即可并行生成各厂商的「鹈鹕骑自行车」SVG 作品并在此横向对比。<br>
+              点击顶部「🐦 鹈鹕骑车 SVG 测试」或右上角「▶ 运行 SVG 测试」，即可生成各厂商的「鹈鹕骑自行车」SVG 作品并在此横向对比。<br>
               <span style="font-size:12px;color:var(--text-dim);">降智或被静默替换为小模型的接口通常会画出结构残缺、仅剩寥寥几笔或无法闭合的 SVG，一眼即可辨别。</span>
             </div>
           </div>
@@ -892,7 +902,7 @@
       <div class="actions">
         <button class="btn sm" id="btnDrawerEnroll" style="display:none;color:var(--purple);border-color:rgba(167,139,250,0.45);" title="将此实测结果录入本地自建官方指纹库">⭐ 录入指纹库</button>
         <button class="btn sm" id="btnDrawerRetest">▶ 重测此项</button>
-        <button class="btn sm" id="btnCloseDrawer">✕ 关闭</button>
+        <button class="btn sm" id="btnCloseDrawer" aria-label="关闭详情抽屉">✕ 关闭</button>
       </div>
     </div>
     <div class="drawer-body" id="drawerBody"></div>
@@ -904,8 +914,8 @@
       <div class="drawer-head">
         <div class="card-title" id="svgModalTitle">🐦 SVG 放大预览与对比</div>
         <div class="actions">
-          <button class="btn sm" id="btnSvgPrev" title="上一份作品 (←)">←</button>
-          <button class="btn sm" id="btnSvgNext" title="下一份作品 (→)">→</button>
+          <button class="btn sm" id="btnSvgPrev" title="上一份作品 (←)" aria-label="上一份作品">←</button>
+          <button class="btn sm" id="btnSvgNext" title="下一份作品 (→)" aria-label="下一份作品">→</button>
           <div class="filter-chips" id="svgModalBgChips" title="切换预览画布底色">
             <button class="fchip active" data-svg-bg="light">浅底</button>
             <button class="fchip" data-svg-bg="dark">深底</button>
@@ -914,9 +924,9 @@
           <select id="selSvgCompare" class="btn sm" style="max-width:210px;" title="选择另一厂商并排对比画质">
             <option value="">单图放大模式</option>
           </select>
-          <button class="btn sm" id="btnSvgModalCopy" title="复制 SVG 源码到剪贴板">📋 复制</button>
-          <button class="btn sm" id="btnSvgModalDownload">⬇ .svg</button>
-          <button class="btn sm" id="btnCloseSvgModal">✕ 关闭</button>
+          <button class="btn sm" id="btnSvgModalCopy" title="复制 SVG 源码到剪贴板" aria-label="复制 SVG 源码">📋 复制</button>
+          <button class="btn sm" id="btnSvgModalDownload" aria-label="下载 SVG 文件">⬇ .svg</button>
+          <button class="btn sm" id="btnCloseSvgModal" aria-label="关闭 SVG 预览">✕ 关闭</button>
         </div>
       </div>
       <div class="drawer-body" id="svgModalBody"></div>
@@ -930,7 +940,7 @@
     <div style="background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;width:min(700px,95vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.55);">
       <div class="drawer-head">
         <div class="card-title">📂 CC Switch 数据库路径设置（只读）</div>
-        <button class="btn sm" id="btnCloseDbModal">✕ 关闭</button>
+        <button class="btn sm" id="btnCloseDbModal" aria-label="关闭数据库路径弹窗">✕ 关闭</button>
       </div>
       <div class="drawer-body">
         <div class="cluster-box" style="margin-bottom:12px;">
@@ -965,7 +975,7 @@
     <div style="background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;width:min(760px,95vw);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.55);">
       <div class="drawer-head">
         <div class="card-title">🔄 指纹库管理与更新（公开库 + 本地自建官方库）</div>
-        <button class="btn sm" id="btnCloseBankModal">✕ 关闭</button>
+        <button class="btn sm" id="btnCloseBankModal" aria-label="关闭指纹库管理弹窗">✕ 关闭</button>
       </div>
       <div class="drawer-body">
         <div class="cluster-box" style="margin-bottom:12px;">
@@ -998,7 +1008,9 @@
     const appKey = "cc_benchmark_app";
     const THEME_KEY = "cc_benchmark_theme";
     const NET_CFG_KEY = "cc_benchmark_net_cfg";
-    const app = localStorage.getItem(appKey) || "codex";
+    const app = (() => {
+      try { return localStorage.getItem(appKey) || "codex"; } catch { return "codex"; }
+    })();
     const STORAGE_KEY = "codex_bench_studio_v2" + (app === "codex" ? "" : "_" + app);
     document.getElementById("selApp").addEventListener("change", e => {
       if (state.running || Object.values(state.liveState).some(x => x.status === "running")) {
@@ -1006,7 +1018,7 @@
         showToast("请先停止测速，再切换应用。", "warn");
         return;
       }
-      localStorage.setItem(appKey, e.target.value);
+      try { localStorage.setItem(appKey, e.target.value); } catch {}
       location.reload();
     });
     const $ = (id) => document.getElementById(id);
@@ -1018,7 +1030,7 @@
       if (meta) meta.setAttribute("content", t === "light" ? "#f3f6fb" : "#090d14");
       try { localStorage.setItem(THEME_KEY, t); } catch {}
     }
-    applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+    try { applyTheme(localStorage.getItem(THEME_KEY) || "dark"); } catch { applyTheme("dark"); }
 
     function showToast(msg, type = "info", duration = 3200) {
       const stack = $("toastStack");
@@ -1026,11 +1038,21 @@
       const icons = { success: "✅", warn: "⚠", error: "❌", info: "ℹ" };
       const el = document.createElement("div");
       el.className = `toast ${type}`;
+      el.setAttribute("role", type === "error" ? "alert" : "status");
       el.innerHTML = `<span>${icons[type] || "ℹ"}</span><span style="word-break:break-word;">${esc(msg)}</span>`;
       stack.appendChild(el);
-      const remove = () => { el.style.opacity = "0"; el.style.transition = "opacity .18s"; setTimeout(() => el.remove(), 190); };
+      let timer = null;
+      let removed = false;
+      const remove = () => {
+        if (removed) return;
+        removed = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        el.style.opacity = "0";
+        el.style.transition = "opacity .18s";
+        setTimeout(() => el.remove(), 190);
+      };
       el.addEventListener("click", remove);
-      setTimeout(remove, duration);
+      timer = setTimeout(remove, duration);
     }
 
     async function copyText(text, label = "内容") {
@@ -1190,8 +1212,11 @@
       batchStartAt: 0,
       batchTotal: 0,
       batchDone: 0,
+      batchRunId: 0,
+      syncingModels: false,
       abortControllers: [],
       providerControllers: {}, // providerId -> AbortController
+      providerRunTokens: {},   // providerId -> Symbol
       mtCore: null,
       mtBank: null,
       customBank: { models: {} },
@@ -1205,6 +1230,7 @@
       svgModalPid: null,
       svgComparePid: "",
       tickTimer: null,
+      streamRenderTimer: null,
     };
 
     function esc(s) {
@@ -1227,12 +1253,82 @@
 
     // ===================== Safe SVG Extraction & Rendering =====================
     function decodeBasicHtmlEntities(s) {
-      return s
+      return String(s || "")
+        .replace(/&#(\d+);/g, (m, dec) => {
+          const cp = Number(dec);
+          return (cp >= 0 && cp <= 0x10ffff) ? String.fromCodePoint(cp) : m;
+        })
+        .replace(/&#x([0-9a-f]+);/gi, (m, hex) => {
+          const cp = parseInt(hex, 16);
+          return (cp >= 0 && cp <= 0x10ffff) ? String.fromCodePoint(cp) : m;
+        })
         .replace(/&lt;/gi, "<")
         .replace(/&gt;/gi, ">")
         .replace(/&quot;/gi, '"')
-        .replace(/&#(?:39|x27);/gi, "'")
         .replace(/&amp;/gi, "&");
+    }
+
+    function sanitizeSvgHrefValue(rawVal) {
+      const unesc = decodeBasicHtmlEntities(String(rawVal || "")).replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+      if (!unesc || unesc.startsWith("#") || unesc.startsWith("data:image/")) return true;
+      return false;
+    }
+
+    function stripUnsafeSvgAttrsAndObjects(svgStr, stripScripts = true) {
+      let safe = String(svgStr || "");
+      if (stripScripts) {
+        safe = safe
+          .replace(/<(?:[a-z0-9_-]+:)?script\b[\s\S]*?<\/(?:[a-z0-9_-]+:)?script\s*>/gi, "")
+          .replace(/<(?:[a-z0-9_-]+:)?script\b[^>]*\/?>/gi, "");
+      }
+      safe = safe
+        .replace(/<(?:[a-z0-9_-]+:)?foreignObject\b[\s\S]*?<\/(?:[a-z0-9_-]+:)?foreignObject\s*>/gi, "")
+        .replace(/<(?:[a-z0-9_-]+:)?foreignObject\b[^>]*\/?>/gi, "")
+        .replace(/<(?:base|meta)\b[^>]*\/?>/gi, "");
+      if (stripScripts) {
+        safe = safe.replace(/([\s/])on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "$1");
+      }
+      safe = safe.replace(/([\s/])((?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))/gi, (full, sep, _attr, dq, sq, uq) => {
+        const val = dq ?? sq ?? uq ?? "";
+        return sanitizeSvgHrefValue(val) ? full : sep;
+      });
+      // Also strip SMIL animate/set targeting href/xlink:href with unsafe values (incl. entity-encoded attributeName and all from/to/values/by attrs)
+      safe = safe.replace(/<(?:[a-z0-9_-]+:)?(?:animate|set)\b[^>]*>/gi, (tag) => {
+        const mAttr = tag.match(/\battributeName\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        if (!mAttr) return tag;
+        const attrName = decodeBasicHtmlEntities(mAttr[1] ?? mAttr[2] ?? mAttr[3] ?? "").replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+        if (!(attrName === "href" || attrName.endsWith(":href"))) return tag;
+        for (const mv of tag.matchAll(/\b(?:to|from|values|by)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+          const parts = (mv[1] ?? mv[2] ?? mv[3] ?? "").split(";");
+          if (!parts.every(part => sanitizeSvgHrefValue(part))) return "";
+        }
+        return tag;
+      });
+      return safe;
+    }
+
+    function normalizeSvgRoot(svgStr) {
+      let safe = String(svgStr || "");
+      let openTagMatch = safe.match(/<svg\b[^>]*>/i);
+      if (openTagMatch) {
+        const openTag = openTagMatch[0];
+        if (!/\bxmlns\s*=/i.test(openTag)) {
+          safe = safe.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+        }
+        if (/\bxlink:/i.test(safe) && !/\bxmlns:xlink\s*=/i.test(openTag)) {
+          safe = safe.replace(/<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+        }
+        // If root <svg> has numeric width/height without viewBox, synthesize viewBox so preview scales cleanly
+        openTagMatch = safe.match(/<svg\b[^>]*>/i);
+        if (openTagMatch && !/\bviewBox\s*=/i.test(openTagMatch[0])) {
+          const wm = openTagMatch[0].match(/\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
+          const hm = openTagMatch[0].match(/\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
+          if (wm && hm && Number(wm[1]) > 0 && Number(hm[1]) > 0) {
+            safe = safe.replace(/<svg\b/i, `<svg viewBox="0 0 ${wm[1]} ${hm[1]}"`);
+          }
+        }
+      }
+      return safe;
     }
 
     function extractSanitizedSvg(text) {
@@ -1249,53 +1345,18 @@
       }
       if (!m) return null;
       const rawSvg = m[0];
-      const hadScript = /<script\b/i.test(rawSvg);
+      const rawNoComments = rawSvg.replace(/<!--[\s\S]*?-->/g, "");
+      const hadScript = /<(?:[a-z0-9_-]+:)?script\b/i.test(rawNoComments);
       // Defense-in-depth sanitization before embedding as data:image/svg+xml inside <img>
-      let safe = rawSvg
-        .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-        .replace(/<script\b[^>]*\/>/gi, "")
-        .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, "")
-        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-        .replace(/\b(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|data:(?!image\/))[^"]*"|'\s*(?:javascript:|https?:|data:(?!image\/))[^']*')/gi, "");
-      if (!/\bxmlns\s*=/i.test(safe.slice(0, 300))) {
-        safe = safe.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
-      }
-      if (/\bxlink:/i.test(safe) && !/\bxmlns:xlink\s*=/i.test(safe.slice(0, 400))) {
-        safe = safe.replace(/<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
-      }
-      // If root <svg> has numeric width/height without viewBox, synthesize viewBox so preview scales cleanly
-      const openTagMatch = safe.match(/<svg\b[^>]*>/i);
-      if (openTagMatch && !/\bviewBox\s*=/i.test(openTagMatch[0])) {
-        const wm = openTagMatch[0].match(/\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
-        const hm = openTagMatch[0].match(/\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
-        if (wm && hm && Number(wm[1]) > 0 && Number(hm[1]) > 0) {
-          safe = safe.replace(/<svg\b/i, `<svg viewBox="0 0 ${wm[1]} ${hm[1]}"`);
-        }
-      }
+      const safe = normalizeSvgRoot(stripUnsafeSvgAttrsAndObjects(rawSvg, true));
       const dataUri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(safe);
       return { rawSvg, safeSvg: safe, dataUri, hadScript };
     }
 
     function buildSvgSandboxSrcdoc(rawSvg) {
-      // Strip foreignObject and external/javascript hrefs even inside sandboxed iframe
-      let safe = String(rawSvg || "")
-        .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, "")
-        .replace(/\b(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|data:(?!image\/))[^"]*"|'\s*(?:javascript:|https?:|data:(?!image\/))[^']*')/gi, "");
-      if (!/\bxmlns\s*=/i.test(safe.slice(0, 300))) {
-        safe = safe.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
-      }
-      if (/\bxlink:/i.test(safe) && !/\bxmlns:xlink\s*=/i.test(safe.slice(0, 400))) {
-        safe = safe.replace(/<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
-      }
-      const openTagMatch = safe.match(/<svg\b[^>]*>/i);
-      if (openTagMatch && !/\bviewBox\s*=/i.test(openTagMatch[0])) {
-        const wm = openTagMatch[0].match(/\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
-        const hm = openTagMatch[0].match(/\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*["']/i);
-        if (wm && hm && Number(wm[1]) > 0 && Number(hm[1]) > 0) {
-          safe = safe.replace(/<svg\b/i, `<svg viewBox="0 0 ${wm[1]} ${hm[1]}"`);
-        }
-      }
-      return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;display:grid;place-items:center;background:transparent;}svg{max-width:100%;max-height:100%;width:100%;height:100%;display:block;}</style></head><body>${safe}</body></html>`;
+      // Strip foreignObject, base/meta, and unsafe hrefs even inside sandboxed iframe
+      const safe = normalizeSvgRoot(stripUnsafeSvgAttrsAndObjects(rawSvg, false));
+      return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none';"><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;display:grid;place-items:center;background:transparent;}svg{max-width:100%;max-height:100%;width:100%;height:100%;display:block;}</style></head><body>${safe}</body></html>`;
     }
 
     function renderSvgVisualHtml(ext, altText, interactive = false) {
@@ -1374,18 +1435,19 @@
             parse_error: hasOpen ? "SVG 未闭合" : "未检测到 <svg> 标签",
           };
         }
-        const smil = (extracted.rawSvg.match(/<(?:animate|animateTransform|animateMotion)\b/gi) || []).length;
-        const cssKf = (extracted.rawSvg.match(/@(?:-webkit-)?keyframes\b/gi) || []).length;
-        const hasCssAnim = /\banimation(?:-name)?\s*:\s*(?!none\b|initial\b|unset\b)/i.test(extracted.rawSvg);
+        const cleanFallback = extracted.rawSvg.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+        const smil = (cleanFallback.match(/<(?:animate|animateTransform|animateMotion)\b/gi) || []).length;
+        const cssKf = (cleanFallback.match(/@(?:-webkit-)?keyframes\b/gi) || []).length;
+        const hasCssAnim = /\banimation(?:-name)?\s*:\s*(?!none\b|initial\b|unset\b)/i.test(cleanFallback);
         const boundCss = cssKf > 0 && hasCssAnim ? 1 : 0;
         return {
-          has_svg: true, truncated: false, valid_xml: true, has_viewbox: /viewBox\s*=/i.test(extracted.rawSvg),
-          primitives: (extracted.rawSvg.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length,
-          paths: (extracted.rawSvg.match(/<path\b/gi) || []).length,
+          has_svg: true, truncated: false, valid_xml: true, has_viewbox: /viewBox\s*=/i.test(cleanFallback),
+          primitives: (cleanFallback.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length,
+          paths: (cleanFallback.match(/<path\b/gi) || []).length,
           curves: 0, colors: 0, gradients: 0,
           smil_anims: smil, css_keyframes: cssKf, bound_css_anims: boundCss, anim_count: smil + boundCss,
           has_animation: smil > 0 || boundCss > 0,
-          animation_none_only: cssKf > 0 && !hasCssAnim && /\banimation(?:-name)?\s*:\s*none\b/i.test(extracted.rawSvg),
+          animation_none_only: cssKf > 0 && !hasCssAnim && /\banimation(?:-name)?\s*:\s*none\b/i.test(cleanFallback),
           has_script: extracted.hadScript,
           byte_len: extracted.rawSvg.length,
           score: null, score_breakdown: {}, tier: "待后端重测", tier_class: "amber", parse_error: "缺少后端 svg_meta 评分",
@@ -1412,7 +1474,8 @@
     // ===================== Persistence =====================
     function saveStateToStorage(saveSnapshot = false) {
       try {
-        if (saveSnapshot && Object.keys(state.results).length > 0) {
+        const isViewingHistory = state.viewingHistoryId !== "current";
+        if (saveSnapshot && !isViewingHistory && Object.keys(state.results).length > 0) {
           const okCnt = Object.values(state.results).filter(r => r.ok).length;
           const totCnt = Object.keys(state.results).length;
           const now = new Date();
@@ -1427,14 +1490,35 @@
           });
           state.history = state.history.slice(0, 10);
         }
+        // Preserve persisted "current" results when user edits preferences while viewing a historical snapshot
+        let persistedResults = state.results;
+        let persistedRounds = state.roundHistory;
+        let persistedSavedAt = new Date().toISOString();
+        if (isViewingHistory) {
+          try {
+            const existingRaw = localStorage.getItem(STORAGE_KEY);
+            if (existingRaw) {
+              const existing = JSON.parse(existingRaw);
+              persistedResults = existing.results || {};
+              persistedRounds = existing.roundHistory || {};
+              persistedSavedAt = existing.savedAt || persistedSavedAt;
+            } else {
+              persistedResults = {};
+              persistedRounds = {};
+            }
+          } catch {
+            persistedResults = {};
+            persistedRounds = {};
+          }
+        }
         const buildPayload = () => ({
           modelOverrides: state.modelOverrides,
           baselineId: state.baselineId,
           activePreset: state.activePreset,
-          results: state.results,
-          roundHistory: state.roundHistory,
+          results: persistedResults,
+          roundHistory: persistedRounds,
           history: state.history,
-          savedAt: new Date().toISOString(),
+          savedAt: persistedSavedAt,
         });
         let payload = buildPayload();
         let savedOk = false;
@@ -1456,10 +1540,10 @@
         if (!savedOk) {
           // Retry once after stripping verbose reasoning_text from persisted copy
           const compactResults = Object.fromEntries(
-            Object.entries(state.results).map(([k, v]) => [k, v && typeof v === "object" ? { ...v, reasoning_text: "" } : v])
+            Object.entries(persistedResults).map(([k, v]) => [k, v && typeof v === "object" ? { ...v, reasoning_text: "" } : v])
           );
           const compactRounds = Object.fromEntries(
-            Object.entries(state.roundHistory).map(([k, arr]) => [k, Array.isArray(arr) ? arr.map(r => r && typeof r === "object" ? { ...r, reasoning_text: "" } : r) : arr])
+            Object.entries(persistedRounds).map(([k, arr]) => [k, Array.isArray(arr) ? arr.map(r => r && typeof r === "object" ? { ...r, reasoning_text: "" } : r) : arr])
           );
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...payload, results: compactResults, roundHistory: compactRounds }));
@@ -1514,8 +1598,20 @@
 
     function renderHistorySelector() {
       const sel = $("selHistory");
-      sel.innerHTML = `<option value="current">🕒 当前结果 (${Object.keys(state.results).length})</option>`
+      let currentCnt = Object.keys(state.results).length;
+      if (state.viewingHistoryId !== "current") {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          currentCnt = raw ? Object.keys((JSON.parse(raw).results) || {}).length : 0;
+        } catch {
+          currentCnt = 0;
+        }
+      }
+      sel.innerHTML = `<option value="current">🕒 当前结果 (${currentCnt})</option>`
         + state.history.map(h => `<option value="${esc(h.id)}">📌 ${esc(h.label)}</option>`).join("");
+      if (![...sel.options].some(o => o.value === state.viewingHistoryId)) {
+        state.viewingHistoryId = "current";
+      }
       sel.value = state.viewingHistoryId;
     }
 
@@ -1699,14 +1795,22 @@
         metricLabel,
       };
     }
+    const DIFF_MAX_CHARS = 20000;
     function buildHighlightDiff(textA, textB) {
-      const segA = (textA || "").split(/(\s+|[，。；：、\n])/).filter(Boolean);
-      const segB = (textB || "").split(/(\s+|[，。；：、\n])/).filter(Boolean);
+      const rawA = String(textA || ""), rawB = String(textB || "");
+      const truncA = rawA.length > DIFF_MAX_CHARS;
+      const truncB = rawB.length > DIFF_MAX_CHARS;
+      const srcA = truncA ? rawA.slice(0, DIFF_MAX_CHARS) : rawA;
+      const srcB = truncB ? rawB.slice(0, DIFF_MAX_CHARS) : rawB;
+      const segA = srcA.split(/(\s+|[，。；：、\n])/).filter(Boolean);
+      const segB = srcB.split(/(\s+|[，。；：、\n])/).filter(Boolean);
       const setB = new Set(segB.map(s => s.trim()).filter(Boolean));
       const setA = new Set(segA.map(s => s.trim()).filter(Boolean));
+      const noteA = truncA ? `\n\n…（文本过长，已截断至前 ${DIFF_MAX_CHARS} 字符）` : "";
+      const noteB = truncB ? `\n\n…（文本过长，已截断至前 ${DIFF_MAX_CHARS} 字符）` : "";
       return {
-        htmlA: segA.map(t => !t.trim() ? esc(t) : (setB.has(t.trim()) ? esc(t) : `<span class="diff-del">${esc(t)}</span>`)).join(""),
-        htmlB: segB.map(t => !t.trim() ? esc(t) : (setA.has(t.trim()) ? esc(t) : `<span class="diff-add">${esc(t)}</span>`)).join(""),
+        htmlA: segA.map(t => !t.trim() ? esc(t) : (setB.has(t.trim()) ? esc(t) : `<span class="diff-del">${esc(t)}</span>`)).join("") + esc(noteA),
+        htmlB: segB.map(t => !t.trim() ? esc(t) : (setA.has(t.trim()) ? esc(t) : `<span class="diff-add">${esc(t)}</span>`)).join("") + esc(noteB),
       };
     }
 
@@ -1765,16 +1869,25 @@
       box.querySelectorAll(".btn-del-custom").forEach(btn => {
         btn.addEventListener("click", async () => {
           const m = btn.dataset.model;
-          await fetch(`${API_BASE}/api/custom-bank?model=${encodeURIComponent(m)}`, { method: "DELETE" });
-          await loadCustomBank();
+          btn.disabled = true;
+          try {
+            const res = await fetch(`${API_BASE}/api/custom-bank?model=${encodeURIComponent(m)}`, { method: "DELETE" });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+            await loadCustomBank();
+            showToast(`已删除「${m}」`, "info", 2000);
+          } catch (e) {
+            btn.disabled = false;
+            showToast("删除失败: " + e.message, "error", 3500);
+          }
         });
       });
     }
 
     async function enrollProviderToCustomBank(providerId) {
       const r = state.results[providerId];
-      if (!r || !r.ok) { showToast("请先完成该厂商的 ModelTrace 测试。", "warn"); return; }
-      const rounds = (state.roundHistory[providerId] || []).filter(x => x.ok);
+      if (!r || !r.ok || r.probe_id !== "modeltrace_v6") { showToast("请先完成该厂商的 ModelTrace 探针测试。", "warn"); return; }
+      const rounds = (state.roundHistory[providerId] || []).filter(x => x && x.ok && x.probe_id === "modeltrace_v6");
       const outputs = rounds.length ? rounds.map(x => x.output_text || "") : [r.output_text || ""];
       const modelId = r.returned_model || r.requested_model;
       try {
@@ -1791,19 +1904,24 @@
             merge: true,
           }),
         });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || "录入失败");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `录入失败 (HTTP ${res.status})`);
         state.customBank = data.bank;
         renderCustomBankList();
         recomputeAllModelTrace();
         renderAll();
-        const saved = data.bank.models[modelId];
+        const modelsMap = data.bank?.models || {};
+        const canonKey = stripModelVendorPrefix(modelId);
+        const saved = modelsMap[modelId]
+          || modelsMap[canonKey]
+          || Object.values(modelsMap).find(e => stripModelVendorPrefix(e?.model_id) === canonKey);
+        const savedName = saved?.model_id || modelId;
         const st = data.stats || {};
         const dupMsg = st.skipped_duplicates ? `（已跳过 ${st.skipped_duplicates} 轮重复）` : "";
         showToast(
           st.added_rounds === 0 && st.skipped_duplicates
-            ? `「${modelId}」无新增轮次${dupMsg}`
-            : `已录入「${modelId}」到本地官方指纹库（新增 ${st.added_rounds ?? "-"}轮 · 累计 ${saved.sample_rounds}轮 / ${saved.total_numbers}数）${dupMsg}`,
+            ? `「${savedName}」无新增轮次${dupMsg}`
+            : `已录入「${savedName}」到本地官方指纹库（新增 ${st.added_rounds ?? "-"}轮 · 累计 ${saved?.sample_rounds ?? "-"}轮 / ${saved?.total_numbers ?? "-"}数）${dupMsg}`,
           st.added_rounds === 0 && st.skipped_duplicates ? "info" : "success",
           4200
         );
@@ -1825,8 +1943,10 @@
         const builtDate = (state.mtBank.built_at || "").slice(0, 10);
         const customCnt = Object.keys(state.customBank?.models || {}).length;
         $("mtBadge").className = "pill purple";
+        $("mtBadge").title = `ModelTrace 指纹库：${models.length} 公开模型${customCnt ? " + " + customCnt + " 自建" : ""}`;
         $("mtBadge").textContent = `指纹库 · ${models.length}公开${customCnt ? "+" + customCnt + "自建" : ""} (${builtDate})`;
         $("mtBankMetaBadge").textContent = `${models.length} 模型 · ${builtDate}`;
+        if ($("mtCardModelCount")) $("mtCardModelCount").textContent = `${models.length} 个`;
         if ($("bankModalPublicInfo")) {
           $("bankModalPublicInfo").textContent = `当前版本: ${state.mtBank.schema} · 构建于 ${builtDate} · 共 ${models.length} 个模型`;
         }
@@ -1836,6 +1956,7 @@
       } catch (err) {
         $("mtBadge").className = "pill amber";
         $("mtBadge").textContent = "ModelTrace 未就绪";
+        $("mtBadge").title = err?.message || "加载 ModelTrace 引擎失败";
       }
     }
 
@@ -1870,7 +1991,7 @@
         const analysis = state.mtCore.analyzeGlobalOutputs(
           usable.map(it => it.expected_count ? { text: it.text, expected_count: it.expected_count } : { text: it.text }),
           state.mtBank,
-          { operatingPoint: state.mtOperatingPoint }
+          { operating_point: state.mtOperatingPoint }
         );
         const inBankIds = new Set((state.mtBank.models || []).map(m => stripModelVendorPrefix(m.id)));
         const claimedRaw = (latest?.requested_model || "").toLowerCase().trim();
@@ -1916,7 +2037,9 @@
         }
         // Also compare against local custom official bank (informational only; JS depends strongly on sample size)
         let customMatch = null;
-        const customModels = Object.values(state.customBank?.models || {});
+        const customModels = Object.values(state.customBank?.models || {}).filter(
+          cm => Array.isArray(cm?.counts) && cm.counts.length === 355
+        );
         if (customModels.length) {
           const pooled = new Array(355).fill(0);
           for (const it of usable) {
@@ -2039,12 +2162,27 @@
     async function loadProviders() {
       try {
         const res = await fetch(`${API_BASE}/api/providers?app=${encodeURIComponent(app)}`);
-        const data = await res.json();
-        if (data.error) throw new Error(data.error);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) {
+          let alreadyReset = true;
+          try { alreadyReset = Boolean(sessionStorage.getItem("cc_app_reset_once")); } catch {}
+          if (res.status === 400 && app !== "codex" && !alreadyReset) {
+            let canReload = false;
+            try {
+              sessionStorage.setItem("cc_app_reset_once", "1");
+              localStorage.setItem(appKey, "codex");
+              canReload = true;
+            } catch {}
+            if (canReload) { location.reload(); return; }
+          }
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        try { sessionStorage.removeItem("cc_app_reset_once"); } catch {}
 
-        $("selApp").innerHTML = Object.entries(data.apps).map(([key,label]) =>
+        const appsMap = data.apps || {};
+        $("selApp").innerHTML = Object.entries(appsMap).map(([key,label]) =>
           `<option value="${esc(key)}" ${key === app ? "selected" : ""}>${esc(label)}</option>`).join("");
-        document.title = data.apps[app] + " · 厂商测速与指纹比对";
+        document.title = (appsMap[app] || app) + " · 厂商测速与指纹比对";
         state.providers = data.providers || [];
         $("selEffort").disabled = !state.providers.some(p => p.wire_api === "responses");
         state.probes = data.probes || [];
@@ -2144,7 +2282,7 @@
       if (oks.length === 1) return latest;
       const avg = (fn, digits = 1) => {
         const f = Math.pow(10, digits);
-        return Math.round((oks.reduce((s, r) => s + fn(r), 0) / oks.length) * f) / f;
+        return Math.round((oks.reduce((s, r) => s + (Number(fn(r)) || 0), 0) / oks.length) * f) / f;
       };
       const spreadStats = (vals, digits = 1) => {
         const f = Math.pow(10, digits);
@@ -2247,7 +2385,7 @@
         const stEl = document.querySelector(`[data-live-stage="${CSS.escape(pid)}"]`);
         if (stEl) {
           const roundSuffix = ls.totalRounds > 1 ? ` (${ls.round}/${ls.totalRounds})` : "";
-          stEl.textContent = ls.ttft_ms ? `${ls.stage} ${sec}` : `${ls.stage}${roundSuffix}`;
+          stEl.textContent = ls.ttft_ms != null ? `${ls.stage} ${sec}` : `${ls.stage}${roundSuffix}`;
         }
         if (ls.live_tps) {
           const tpsEl = document.querySelector(`[data-live-tps="${CSS.escape(pid)}"]`);
@@ -2272,7 +2410,23 @@
       }, 100);
     }
 
-    async function testSingleRound(provider, roundIdx, totalRounds) {
+    function scheduleRenderStreams(immediate = false) {
+      if (immediate) {
+        if (state.streamRenderTimer) {
+          clearTimeout(state.streamRenderTimer);
+          state.streamRenderTimer = null;
+        }
+        renderStreams();
+        return;
+      }
+      if (state.streamRenderTimer) return;
+      state.streamRenderTimer = setTimeout(() => {
+        state.streamRenderTimer = null;
+        renderStreams();
+      }, 120);
+    }
+
+    async function testSingleRound(provider, roundIdx, totalRounds, runToken = null) {
       const controller = new AbortController();
       state.abortControllers.push(controller);
       const pid = provider.id;
@@ -2292,7 +2446,7 @@
       };
       startLiveTicker();
       renderTable();
-      renderStreams();
+      scheduleRenderStreams(true);
       if (isPelicanProbe($("selProbe").value)) renderSvgGallery();
 
       const probeId = $("selProbe").value;
@@ -2314,9 +2468,95 @@
           body: JSON.stringify(body),
           signal: controller.signal,
         });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          let errMsg = errText || `HTTP ${res.status}`;
+          try {
+            const parsed = JSON.parse(errText);
+            if (parsed?.error) errMsg = parsed.error;
+          } catch {}
+          return {
+            ok: false,
+            probe_id: body.probe_id,
+            provider_id: pid,
+            provider_name: provider.name,
+            requested_model: body.model,
+            error_tag: `HTTP ${res.status}`,
+            error: errMsg,
+            http_status: res.status,
+          };
+        }
+        if (!res.body || !res.body.getReader) {
+          return {
+            ok: false,
+            probe_id: body.probe_id,
+            provider_id: pid,
+            provider_name: provider.name,
+            requested_model: body.model,
+            error_tag: "流异常",
+            error: "响应不支持流式读取",
+          };
+        }
         const reader = res.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buf = "", finalRes = null;
+
+        const handleLine = (line) => {
+          if (!line.trim()) return;
+          let ev;
+          try { ev = JSON.parse(line); } catch { return; }
+          if (runToken !== null && state.providerRunTokens[pid] !== runToken) return;
+          const ls = state.liveState[pid];
+          if (!ls) return;
+          if (ev.type === "headers") {
+            ls.ttfb_ms = ev.ttfb_ms;
+            ls.stage = "等待首字";
+            updateLiveDom();
+          } else if (ev.type === "first_token") {
+            ls.ttft_ms = ev.ttft_ms;
+            ls.stage = ev.kind === "reasoning" ? "思考中" : "输出中";
+            renderTable();
+          } else if (ev.type === "progress") {
+            const hadTps = Boolean(ls.live_tps);
+            ls.live_tps = ev.live_tps;
+            ls.chars = ev.chars || ls.chars || 0;
+            ls.preview = ev.preview || "";
+            ls.stage = "输出中";
+            if (!hadTps) renderTable();
+            else updateLiveDom();
+            scheduleRenderStreams(false);
+          } else if (ev.type === "done") {
+            finalRes = ev;
+            if (body.probe_id === "pelican_svg" && finalRes && !finalRes.used_prompt) {
+              finalRes.used_prompt = body.prompt;
+            }
+          } else if (ev.type === "error") {
+            finalRes = {
+              ok: false,
+              probe_id: body.probe_id,
+              provider_id: pid,
+              provider_name: provider.name,
+              requested_model: body.model,
+              error_tag: ev.error_tag || "请求失败",
+              error: ev.error || "未知错误",
+              http_status: ev.http_status,
+              endpoint: ev.endpoint,
+              ttfb_ms: ev.ttfb_ms,
+              total_ms: ev.total_ms,
+              retry_overhead_ms: ev.retry_overhead_ms || 0,
+              attempt_count: ev.attempt_count || 1,
+              received_chars: ev.received_chars || 0,
+              finish_reason: ev.finish_reason || "",
+              output_tokens: ev.output_tokens ?? null,
+              reasoning_tokens: ev.reasoning_tokens ?? null,
+              reasoning_preview: ev.reasoning_preview || "",
+              event_counts: ev.event_counts || {},
+              ignored_sse_chunks: ev.ignored_sse_chunks || 0,
+              fallback_notes: ev.fallback_notes || [],
+              headers: ev.headers || {},
+            };
+          }
+        };
 
         while (true) {
           const { done, value } = await reader.read();
@@ -2324,58 +2564,10 @@
           buf += decoder.decode(value, { stream: true });
           const lines = buf.split("\n");
           buf = lines.pop() || "";
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            let ev;
-            try { ev = JSON.parse(line); } catch { continue; }
-            const ls = state.liveState[pid];
-            if (ev.type === "headers") {
-              ls.ttfb_ms = ev.ttfb_ms;
-              ls.stage = "等待首字";
-              updateLiveDom();
-            } else if (ev.type === "first_token") {
-              ls.ttft_ms = ev.ttft_ms;
-              ls.stage = ev.kind === "reasoning" ? "思考中" : "输出中";
-              renderTable();
-            } else if (ev.type === "progress") {
-              const hadTps = Boolean(ls.live_tps);
-              ls.live_tps = ev.live_tps;
-              ls.chars = ev.chars || ls.chars || 0;
-              ls.preview = ev.preview || "";
-              ls.stage = "输出中";
-              if (!hadTps) renderTable();
-              else updateLiveDom();
-              renderStreams();
-            } else if (ev.type === "done") {
-              finalRes = ev;
-            } else if (ev.type === "error") {
-              finalRes = {
-                ok: false,
-                probe_id: body.probe_id,
-                provider_id: pid,
-                provider_name: provider.name,
-                requested_model: body.model,
-                error_tag: ev.error_tag || "请求失败",
-                error: ev.error || "未知错误",
-                http_status: ev.http_status,
-                endpoint: ev.endpoint,
-                ttfb_ms: ev.ttfb_ms,
-                total_ms: ev.total_ms,
-                retry_overhead_ms: ev.retry_overhead_ms || 0,
-                attempt_count: ev.attempt_count || 1,
-                received_chars: ev.received_chars || 0,
-                finish_reason: ev.finish_reason || "",
-                output_tokens: ev.output_tokens ?? null,
-                reasoning_tokens: ev.reasoning_tokens ?? null,
-                reasoning_preview: ev.reasoning_preview || "",
-                event_counts: ev.event_counts || {},
-                ignored_sse_chunks: ev.ignored_sse_chunks || 0,
-                fallback_notes: ev.fallback_notes || [],
-                headers: ev.headers || {},
-              };
-            }
-          }
+          for (const line of lines) handleLine(line);
         }
+        buf += decoder.decode();
+        if (buf.trim()) handleLine(buf);
         return finalRes || { ok: false, probe_id: body.probe_id, provider_id: pid, provider_name: provider.name, requested_model: body.model, error_tag: "流中断", error: "未收到完成事件" };
       } catch (err) {
         if (err.name === "AbortError") return { ok: false, provider_id: pid, aborted: true };
@@ -2388,6 +2580,7 @@
 
     function stopProvider(providerId) {
       const ctrl = state.providerControllers[providerId];
+      delete state.providerRunTokens[providerId];
       if (ctrl) { try { ctrl.abort(); } catch {} delete state.providerControllers[providerId]; }
       if (["running", "queued"].includes(state.liveState[providerId]?.status)) {
         state.liveState[providerId] = { status: "idle" };
@@ -2395,7 +2588,7 @@
       renderAll();
     }
 
-    async function testProvider(providerId, rounds = 1, isPartOfBatch = false) {
+    async function testProvider(providerId, rounds = 1, isPartOfBatch = false, batchRunId = null) {
       const provider = state.providers.find(p => p.id === providerId);
       if (!provider) return;
       if (state.liveState[providerId]?.status === "running") {
@@ -2408,10 +2601,14 @@
         if ($("selHistory")) $("selHistory").value = "current";
         updateHistoryBanner();
       }
+      const runToken = Symbol(providerId);
+      state.providerRunTokens[providerId] = runToken;
       const collected = [];
       for (let r = 1; r <= rounds; r++) {
-        if (isPartOfBatch && !state.running) break;
-        const res = await testSingleRound(provider, r, rounds);
+        if (isPartOfBatch && (!state.running || (batchRunId !== null && state.batchRunId !== batchRunId))) break;
+        if (state.providerRunTokens[providerId] !== runToken) return;
+        const res = await testSingleRound(provider, r, rounds, runToken);
+        if (state.providerRunTokens[providerId] !== runToken) return;
         if (res.aborted) {
           state.liveState[providerId] = { status: "idle" };
           renderAll();
@@ -2425,9 +2622,19 @@
         else delete state.mtResults[providerId];
         if (!res.ok) break;
       }
+      if (state.providerRunTokens[providerId] !== runToken) return;
+      delete state.providerRunTokens[providerId];
+      if (!collected.length) {
+        if (["running", "queued"].includes(state.liveState[providerId]?.status)) {
+          state.liveState[providerId] = { status: "idle" };
+        }
+        renderAll();
+        return;
+      }
       state.liveState[providerId] = { status: state.results[providerId]?.ok ? "done" : "error" };
       if (!isPartOfBatch) saveStateToStorage(false);
       if (state.drawerProviderId === providerId) openDrawer(providerId);
+      scheduleRenderStreams(true);
       renderAll();
     }
 
@@ -2440,6 +2647,7 @@
         if ($("selHistory")) $("selHistory").value = "current";
         updateHistoryBanner();
       }
+      const myRunId = ++state.batchRunId;
       state.running = true;
       state.runningPreset = state.activePreset || "";
       state.runningLabel = getCurrentRunLabel();
@@ -2464,15 +2672,18 @@
       renderAll();
 
       const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-        while (queue.length > 0 && state.running) {
+        while (queue.length > 0 && state.running && state.batchRunId === myRunId) {
           const id = queue.shift();
-          await testProvider(id, rounds, true);
+          await testProvider(id, rounds, true, myRunId);
+          if (state.batchRunId !== myRunId) return;
           state.batchDone++;
           updateProgressBanner();
         }
       });
 
       await Promise.all(workers);
+      if (state.batchRunId !== myRunId) return;
+      const wasRunning = state.running;
       state.running = false;
       const finishedLabel = state.runningLabel;
       state.runningPreset = "";
@@ -2481,8 +2692,13 @@
       $("btnStop").style.display = "none";
       $("progressBanner").classList.remove("show");
       updateScenarioCardsUi();
-      saveStateToStorage(true);
-      if (finishedLabel) showToast(`「${finishedLabel}」已完成`, "success", 2400);
+      scheduleRenderStreams(true);
+      if (wasRunning) {
+        saveStateToStorage(true);
+        if (finishedLabel) showToast(`「${finishedLabel}」已完成`, "success", 2400);
+      } else {
+        saveStateToStorage(false);
+      }
       renderAll();
     }
 
@@ -2495,12 +2711,18 @@
     }
 
     function stopAll() {
+      state.batchRunId++;
       state.running = false;
       state.runningPreset = "";
       state.runningLabel = "";
+      state.providerRunTokens = {};
       state.abortControllers.forEach(c => { try { c.abort(); } catch {} });
       state.abortControllers = [];
       state.providerControllers = {};
+      if (state.streamRenderTimer) {
+        clearTimeout(state.streamRenderTimer);
+        state.streamRenderTimer = null;
+      }
       for (const id of Object.keys(state.liveState)) {
         if (["queued", "running"].includes(state.liveState[id]?.status)) state.liveState[id] = { status: "idle" };
       }
@@ -2509,6 +2731,7 @@
       $("progressBanner").classList.remove("show");
       updateScenarioCardsUi();
       saveStateToStorage(false);
+      showToast("已停止测试", "info", 1800);
       renderAll();
     }
 
@@ -2650,18 +2873,27 @@
         rankTh.title = `当前排名依据：${basisMap[state.sortKey || "total_ms"] || "总耗时"}`;
       }
       const rankModeSvg = state.sortKey === "similarity" && oks.some(r => { const sm = getSvgMeta(r); return sm && typeof sm.score === "number"; });
+      const rankMetricCache = new Map();
       const rankMetric = (r) => {
+        if (rankMetricCache.has(r.provider_id)) return rankMetricCache.get(r.provider_id);
+        let val;
         if (state.sortKey === "similarity") {
           if (rankModeSvg) {
             const sm = getSvgMeta(r);
-            return (sm && typeof sm.score === "number") ? sm.score : null;
+            val = (sm && typeof sm.score === "number") ? sm.score : null;
+          } else if (!baseRes) {
+            val = null;
+          } else if (r.provider_id === baseRes.provider_id) {
+            val = 101;
+          } else {
+            const sim = computeOverallSimilarity(baseRes, r);
+            val = (sim && sim.combined !== null) ? sim.combined : null;
           }
-          if (!baseRes) return null;
-          if (r.provider_id === baseRes.provider_id) return 101;
-          const sim = computeOverallSimilarity(baseRes, r);
-          return (sim && sim.combined !== null) ? sim.combined : null;
+        } else {
+          val = r.metrics?.[state.sortKey || "total_ms"] ?? null;
         }
-        return r.metrics?.[state.sortKey || "total_ms"] ?? null;
+        rankMetricCache.set(r.provider_id, val);
+        return val;
       };
       const rankOrder = [...oks].sort((a, b) => {
         const va = rankMetric(a), vb = rankMetric(b);
@@ -2784,7 +3016,7 @@
         if (isRunning) {
           const sec = ((performance.now() - ls.startedAt) / 1000).toFixed(1);
           const roundSuffix = ls.totalRounds > 1 ? ` (${ls.round}/${ls.totalRounds})` : "";
-          ttftHtml = ls.ttft_ms
+          ttftHtml = ls.ttft_ms != null
             ? `<div class="mono" style="font-weight:700;color:var(--amber);">${fmtMs(ls.ttft_ms)}</div><div class="sub-val" data-live-stage="${esc(p.id)}">${esc(ls.stage)} ${sec}s</div>`
             : `<div class="mono" style="color:var(--accent);display:flex;align-items:center;gap:6px;"><span class="spinner"></span><span data-live-sec="${esc(p.id)}">${sec}s</span></div><div class="sub-val" data-live-stage="${esc(p.id)}">${esc(ls.stage)}${roundSuffix}</div>`;
         } else if (ls.status === "queued") {
@@ -2853,7 +3085,7 @@
             : "假流式";
           const fakeTag = m.fake_stream ? ` <span class="pill amber" style="font-size:10px;padding:0 5px;">${fakeLabel}</span>` : "";
           tpsHtml = `
-            <div class="mono" style="font-weight:700;" title="${methodTip}${steadyHint} · 可见 ${fmtTps(m.visible_tps)} · 含思考总 ${fmtTps(m.total_gen_tps)} · 端到端 ${fmtTps(m.e2e_tps)}">${fmtTps(m.output_tps)}${fakeTag}${anomTag}</div>
+            <div class="mono" style="font-weight:700;" title="${esc(`${methodTip}${steadyHint} · 可见 ${fmtTps(m.visible_tps)} · 含思考总 ${fmtTps(m.total_gen_tps)} · 端到端 ${fmtTps(m.e2e_tps)}`)}">${fmtTps(m.output_tps)}${fakeTag}${anomTag}</div>
             <div class="tps-track"><div class="tps-fill" style="width:${w}%"></div></div>
             <div class="sub-val mono">${m.visible_tokens ?? m.output_tokens} tok${m.reasoning_tokens ? ` + 思${m.reasoning_tokens}` : ""} (${m.token_source === "usage" ? "精确" : "估算"})</div>`;
         }
@@ -2978,7 +3210,10 @@
           const p = state.providers.find(x => x.id === pid);
           if (sel.value === "__manual__") {
             const name = prompt("输入该供应商支持的模型 ID", getModelForProvider(p))?.trim();
-            if (name) state.modelOverrides[pid] = name;
+            if (name) {
+              if (p && name === p.default_model) delete state.modelOverrides[pid];
+              else state.modelOverrides[pid] = name;
+            }
             saveStateToStorage(false);
             renderTable();
             return;
@@ -3099,7 +3334,7 @@
 
       if (!ordered.length) {
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
-          点击顶部「🐦 鹈鹕骑车 SVG 盲测」或右上角「▶ 运行鹈鹕盲测」，即可并行生成各厂商的「鹈鹕骑自行车」SVG 作品并在此横向对比。<br>
+          点击顶部「🐦 鹈鹕骑车 SVG 测试」或右上角「▶ 运行 SVG 测试」，即可生成各厂商的「鹈鹕骑自行车」SVG 作品并在此横向对比。<br>
           <span style="font-size:12px;color:var(--text-dim);">降智或被静默替换为小模型的接口通常会画出结构残缺、仅剩寥寥几笔或无法闭合的 SVG，一眼即可辨别。</span>
         </div>`;
         return;
@@ -3140,7 +3375,8 @@
             : `<span class="pill ${meta.tier_class}">${esc(meta.tier)}</span>`;
           stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" data-pid="${esc(p.id)}" title="${state.svgAllowScript ? "已启用沙箱播放，点击放大并可交互预览" : "点击放大并与基准并排对比"}">${renderSvgVisualHtml(ext, `${titleText} 鹈鹕骑车 SVG`, false)}</div>`;
           const m = r.metrics;
-          const animBadges = getSvgAnimBadgesHtml(meta, ext, getPelicanPrompt());
+          const promptHint = r.used_prompt ?? (r.probe_id === "pelican_svg_anim" ? "animated" : "");
+          const animBadges = getSvgAnimBadgesHtml(meta, ext, promptHint);
           footHtml = `
             <div class="svg-meta-row mono">
               <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}${animBadges}</span>
@@ -3180,7 +3416,7 @@
       grid.querySelectorAll(".btn-svg-dl").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); downloadSvgForProvider(el.dataset.pid); }));
       grid.querySelectorAll(".btn-svg-retest").forEach(el => el.addEventListener("click", (e) => {
         e.stopPropagation();
-        applyPreset("pelican");
+        if (!state.running) applyPreset("pelican");
         testProvider(el.dataset.pid, 1, false);
       }));
       grid.querySelectorAll(".btn-svg-detail").forEach(el => el.addEventListener("click", (e) => { e.stopPropagation(); openDrawer(el.dataset.pid); }));
@@ -3248,7 +3484,8 @@
         const m = res.metrics;
         const name = state.svgBlind ? tag : `${res.provider_name} (${res.returned_model || res.requested_model})`;
         const bdText = formatSvgScoreBreakdown(mt);
-        const animBadges = getSvgAnimBadgesHtml(mt, x, getPelicanPrompt());
+        const promptHint = res.used_prompt ?? (res.probe_id === "pelican_svg_anim" ? "animated" : "");
+        const animBadges = getSvgAnimBadgesHtml(mt, x, promptHint);
         return `<div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
             <strong style="font-size:13px;">${esc(name)}</strong>
@@ -3306,9 +3543,12 @@
         const m = r.metrics;
         const thinkMs = m.thinking_ms ?? Math.max(0, (m.first_text_ms ?? m.ttft_ms) - m.ttft_ms);
         const visGenMs = m.visible_gen_ms ?? Math.max(0, m.total_ms - m.ttft_ms - thinkMs);
-        const w1 = (m.ttft_ms / maxTot) * 100;
-        const w2 = (thinkMs / maxTot) * 100;
-        const w3 = (visGenMs / maxTot) * 100;
+        const raw1 = (m.ttft_ms / maxTot) * 100;
+        const raw2 = (thinkMs / maxTot) * 100;
+        const raw3 = (visGenMs / maxTot) * 100;
+        const segSum = Math.max(1, raw1 + raw2 + raw3);
+        const scale = segSum > 100 ? 100 / segSum : 1;
+        const w1 = raw1 * scale, w2 = raw2 * scale, w3 = raw3 * scale;
         return `<div class="bar-row">
           <div class="bar-label" title="${esc(r.provider_name)} · ${esc(r.probe_id || "")}">${esc(r.provider_name)}</div>
           <div class="bar-rail" title="首字 ${fmtMs(m.ttft_ms)} + 思考 ${fmtMs(thinkMs)} + 正文生成 ${fmtMs(visGenMs)}">
@@ -3324,7 +3564,7 @@
       const maxTps = Math.max(1, ...byTps.map(r => r.metrics.output_tps));
       $("tpsChart").innerHTML = byTps.map(r => {
         const m = r.metrics;
-        const w = Math.max(2, Math.min(100, (m.output_tps / maxTps) * 100));
+        const w = (m.output_tps || 0) > 0 ? Math.max(2, Math.min(100, (m.output_tps / maxTps) * 100)) : 0;
         const tag = m.fake_stream ? " 假" : (m.token_source !== "usage" ? " 估" : "");
         return `<div class="bar-row">
           <div class="bar-label" title="${esc(r.provider_name)} · ${esc(m.tps_method || "")}">${esc(r.provider_name)}${tag ? `<span style="color:var(--amber);font-size:10px;">${tag}</span>` : ""}</div>
@@ -3478,16 +3718,18 @@
         ["Response ID 样式", `${fa.id_style} (${fa.response_id})`, `${fb.id_style} (${fb.response_id})`, fa.id_style === fb.id_style],
         ["网关 / CF POP", `${fa.headers?.server || "-"} ${fa.edge_pop || ""}`, `${fb.headers?.server || "-"} ${fb.edge_pop || ""}`],
         ["SSE 事件序列", (fa.event_sequence || []).join(" → "), (fb.event_sequence || []).join(" → ")],
-        ["流式节奏 (块/均/P95/抖动/峰值占比)", `${ma.chunk_count}块(${ma.cadence_source || "all"}) · ${ma.avg_inter_ms}ms · P95=${ma.p95_inter_ms}ms · σ=${ma.jitter_ms}ms · max=${Math.round((ma.max_chunk_share || 0) * 100)}%`, `${mb.chunk_count}块(${mb.cadence_source || "all"}) · ${mb.avg_inter_ms}ms · P95=${mb.p95_inter_ms}ms · σ=${mb.jitter_ms}ms · max=${Math.round((mb.max_chunk_share || 0) * 100)}%`, true],
-        ["首字 / 首可见 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.first_text_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.first_text_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, true],
+        ["流式节奏 (块/均/P95/抖动/峰值占比)", `${ma.chunk_count}块(${ma.cadence_source || "all"}) · ${ma.avg_inter_ms}ms · P95=${ma.p95_inter_ms}ms · σ=${ma.jitter_ms}ms · max=${Math.round((ma.max_chunk_share || 0) * 100)}%`, `${mb.chunk_count}块(${mb.cadence_source || "all"}) · ${mb.avg_inter_ms}ms · P95=${mb.p95_inter_ms}ms · σ=${mb.jitter_ms}ms · max=${Math.round((mb.max_chunk_share || 0) * 100)}%`, "info"],
+        ["首字 / 首可见 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.first_text_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.first_text_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, "info"],
       ];
       const { htmlA, htmlB } = buildHighlightDiff(a.output_text, b.output_text);
       $("diffDetailContainer").innerHTML = `
         <div class="table-wrap"><table>
           <thead><tr><th style="width:190px;">维度</th><th>A · ${esc(a.provider_name)}</th><th>B · ${esc(b.provider_name)}</th><th style="width:70px;">判定</th></tr></thead>
           <tbody>${rows.map(([k, va, vb, eq]) => {
-            const same = eq !== undefined ? eq : String(va) === String(vb);
-            return `<tr><td style="color:var(--text-dim);font-weight:600;">${esc(k)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb)}</td><td>${same ? `<span style="color:var(--green);">一致</span>` : `<span style="color:var(--amber);font-weight:700;">差异</span>`}</td></tr>`;
+            const verdictHtml = eq === "info"
+              ? `<span style="color:var(--text-muted);">参考</span>`
+              : ((eq !== undefined ? eq : String(va) === String(vb)) ? `<span style="color:var(--green);">一致</span>` : `<span style="color:var(--amber);font-weight:700;">差异</span>`);
+            return `<tr><td style="color:var(--text-dim);font-weight:600;">${esc(k)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb)}</td><td>${verdictHtml}</td></tr>`;
           }).join("")}</tbody>
         </table></div>
         <div class="text-diff-grid">
@@ -3510,6 +3752,9 @@
           badge = `<span class="pill accent"><span class="spinner"></span> ${esc(ls.stage)}</span>`;
           body = esc(ls.preview || "等待首字节...");
           foot = `<span class="mono">首字 ${fmtMs(ls.ttft_ms)} · ${fmtTps(ls.live_tps)}</span>`;
+        } else if (ls.status === "queued") {
+          badge = `<span class="pill">排队中</span>`;
+          body = "等待并发队列...";
         } else if (r?.ok) {
           const svgMeta = getSvgMeta(r);
           const svgExt = svgMeta ? extractSanitizedSvg(r.output_text || "") : null;
@@ -3532,6 +3777,12 @@
       }).join("");
       grid.querySelectorAll(".btn-open-drw").forEach(b => b.addEventListener("click", () => openDrawer(b.dataset.id)));
       grid.querySelectorAll(".btn-stream-svg").forEach(el => el.addEventListener("click", () => openSvgModal(el.dataset.pid)));
+    }
+
+    function updateActiveRowHighlight() {
+      document.querySelectorAll("#providerTableBody tr.data-row").forEach(tr => {
+        tr.classList.toggle("row-active", Boolean(state.drawerProviderId && tr.dataset.pid === state.drawerProviderId));
+      });
     }
 
     // ===================== Slide-Over Detail Drawer =====================
@@ -3594,7 +3845,7 @@
         const svgPreviewHtml = drawerSvg ? `
           <div style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <strong style="font-size:12px;">🐦 SVG 渲染预览 ${drawerSvgMeta ? `(${drawerSvgMeta.score}分 · ${esc(drawerSvgMeta.tier)})` : ""}</strong>
+              <strong style="font-size:12px;">🐦 SVG 渲染预览 ${drawerSvgMeta ? `(${drawerSvgMeta.score !== null ? `${drawerSvgMeta.score}分 · ` : ""}${esc(drawerSvgMeta.tier)})` : ""}</strong>
               <span style="display:flex;gap:5px;">
                 <button class="btn sm" id="btnDrawerSvgZoom">🔍 放大对比</button>
                 <button class="btn sm" id="btnDrawerSvgDl">⬇ 下载 .svg</button>
@@ -3618,7 +3869,7 @@
             <div class="kv-item"><div class="kv-k">Response ID 样式</div><div class="kv-v">${esc(fp.id_style)} (${esc(fp.response_id || "-")})</div></div>
             <div class="kv-item"><div class="kv-k">流式块 / 均 / P95 / 抖动 / 峰值占比</div><div class="kv-v">${m.chunk_count}块(${m.text_chunk_count ?? "-"}正文) · ${m.avg_inter_ms}ms · P95=${m.p95_inter_ms}ms · σ=${m.jitter_ms}ms · ${Math.round((m.max_chunk_share || 0) * 100)}%</div></div>
             ${m.spread ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">多轮波动范围 (${r.rounds_count}/${r.total_rounds}轮成功)</div><div class="kv-v">TTFT ${fmtMs(m.spread.ttft_ms.min)}~${fmtMs(m.spread.ttft_ms.max)} (CV ${m.spread.ttft_ms.cv_pct}%) · 总耗时 ${fmtMs(m.spread.total_ms.min)}~${fmtMs(m.spread.total_ms.max)} (CV ${m.spread.total_ms.cv_pct}%) · TPS ${fmtTps(m.spread.output_tps.min)}~${fmtTps(m.spread.output_tps.max)} (CV ${m.spread.output_tps.cv_pct}%)</div></div>` : ""}
-            ${r.round_summary && (r.round_summary.has_model_drift || r.round_summary.has_hash_drift || r.round_summary.has_fake_stream || r.round_summary.has_check_failure) ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">跨轮次一致性告警</div><div class="kv-v" style="color:var(--amber);">${[r.round_summary.has_model_drift ? `模型漂移(${r.round_summary.returned_models.join(",")})` : "", r.round_summary.has_hash_drift ? `哈希变化(${r.round_summary.protocol_hashes.join(",")})` : "", r.round_summary.has_fake_stream ? "部分或全部轮次假流式" : "", r.round_summary.has_check_failure ? "部分轮次校验失败" : ""].filter(Boolean).join(" · ")}</div></div>` : ""}
+            ${r.round_summary && (r.round_summary.has_model_drift || r.round_summary.has_hash_drift || r.round_summary.has_fake_stream || r.round_summary.has_truncated || r.round_summary.has_check_failure || r.round_summary.has_usage_anomaly) ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">跨轮次一致性告警</div><div class="kv-v" style="color:var(--amber);">${esc([r.round_summary.has_model_drift ? `模型漂移(${r.round_summary.returned_models.join(",")})` : "", r.round_summary.has_hash_drift ? `哈希变化(${r.round_summary.protocol_hashes.join(",")})` : "", r.round_summary.has_fake_stream ? "部分或全部轮次假流式" : "", r.round_summary.has_truncated ? `部分或全部轮次截断(${r.round_summary.truncated_rounds || 0}轮)` : "", r.round_summary.has_check_failure ? "部分轮次校验失败" : "", r.round_summary.has_usage_anomaly ? "部分轮次 Usage 口径异常" : ""].filter(Boolean).join(" · "))}</div></div>` : ""}
             ${(fp.finish_reason || (r.reasoning_effort_requested && r.reasoning_effort_requested !== r.reasoning_effort_sent) || (Array.isArray(r.fallback_notes) && r.fallback_notes.length)) ? `<div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">结束原因 / 推理参数 / 自动回退</div><div class="kv-v">${esc(fp.finish_reason || "-")}${r.reasoning_effort_requested ? ` · 推理(请求:${esc(r.reasoning_effort_requested)} / 实发:${esc(r.reasoning_effort_sent || "未透传")})` : ""}${Array.isArray(r.fallback_notes) && r.fallback_notes.length ? ` · ${esc(r.fallback_notes.join("；"))}` : ""}</div></div>` : ""}
             <div class="kv-item" style="grid-column:1/-1;"><div class="kv-k">接口 &amp; 网关节点</div><div class="kv-v">${esc(r.endpoint)} · ${esc(fp.headers?.server || "-")} ${fp.edge_pop ? "(CF·" + fp.edge_pop + ")" : ""}</div></div>
           </div>
@@ -3639,14 +3890,14 @@
       }
       $("drawerBackdrop").classList.add("open");
       $("detailDrawer").classList.add("open");
-      renderTable();
+      updateActiveRowHighlight();
     }
 
     function closeDrawer() {
       state.drawerProviderId = null;
       $("drawerBackdrop").classList.remove("open");
       $("detailDrawer").classList.remove("open");
-      renderTable();
+      updateActiveRowHighlight();
     }
 
     // ===================== Exports & Sync =====================
@@ -3680,9 +3931,10 @@
         return `<tr><td><b>${esc(r.provider_name)}</b></td><td>${esc(r.probe_id || "-")} / ${esc(roundTxt)}</td><td>${esc(r.requested_model)} → <b>${esc(r.returned_model || "未返回")}</b>${r.round_summary?.has_model_drift ? ` <span style="color:#ef4444;font-size:11px;">[漂移]</span>` : ""}</td><td><b>${fmtMs(m.ttft_ms)}</b>${(m.thinking_ms || 0) >= 200 ? `<div style="font-size:11px;color:#a78bfa;">可见 ${fmtMs(m.first_text_ms)}</div>` : ""}</td><td><b>${fmtMs(m.total_ms)}</b>${spreadHtml}</td><td style="color:${m.fake_stream ? "#f59e0b" : "#22c55e"};"><b>${fmtTps(m.output_tps)}</b><div style="font-size:11px;color:#94a5be;">${esc(tpsNote)}</div></td><td><code>#${esc(fp.protocol_hash)}${fp.hash_confidence === "low" ? "·弱" : ""}</code></td><td>${esc(verdictTxt)}</td></tr>`;
       }).join("");
       const svgCardsHtml = tested
-        .filter(r => r.ok && extractSanitizedSvg(r.output_text || ""))
-        .map(r => {
-          const ext = extractSanitizedSvg(r.output_text || "");
+        .filter(r => r.ok)
+        .map(r => ({ r, ext: extractSanitizedSvg(r.output_text || "") }))
+        .filter(({ ext }) => Boolean(ext))
+        .map(({ r, ext }) => {
           const mt = getSvgMeta(r);
           return `<div style="background:#101723;border:1px solid #223047;border-radius:10px;overflow:hidden;">
             <div style="padding:9px 12px;border-bottom:1px solid #1a2536;display:flex;justify-content:space-between;align-items:center;">
@@ -3713,8 +3965,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ proxy_mode: $("selProxy").value, proxy_url: $("inpCustomProxy").value.trim() }),
         });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || "同步失败");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `同步失败 (HTTP ${res.status})`);
         await loadModelTraceEngine(true);
         const m = data.modeltrace_meta;
         const msg = m.changed
@@ -3744,7 +3996,8 @@
     async function refreshDbModalInfo() {
       try {
         const res = await fetch(`${API_BASE}/api/config/cc-switch-db`);
-        const info = await res.json();
+        const info = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(info.error || `HTTP ${res.status}`);
         const srcLabels = { custom: "手动指定", env: "环境变量 CC_SWITCH_DB", default: "默认路径", auto: "自动探测", missing: "未找到" };
         $("dbModalCurrentPath").textContent = info.active_path || "-";
         $("dbModalCurrentStatus").innerHTML = info.exists
@@ -3787,8 +4040,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path: pathStr }),
         });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || "保存失败");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `保存失败 (HTTP ${res.status})`);
         await loadProviders();
         await refreshDbModalInfo();
         showToast(pathStr ? "已切换 CC Switch 数据库并刷新配置" : "已恢复自动检测 CC Switch 数据库", "success", 2800);
@@ -3803,8 +4056,8 @@
       if (btn) { btn.disabled = true; btn.textContent = "⏳ 请在系统弹窗选择..."; }
       try {
         const res = await fetch(`${API_BASE}/api/config/browse-cc-switch-db`, { method: "POST" });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || "选择失败");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `选择失败 (HTTP ${res.status})`);
         if (data.cancelled) return;
         await loadProviders();
         await refreshDbModalInfo();
@@ -3962,8 +4215,13 @@
       if (failedIds.length) runBatch(failedIds);
     });
     async function syncProviderModels(providerId = "") {
+      if (state.syncingModels) {
+        showToast("模型同步正在进行中，请稍候...", "info", 2000);
+        return;
+      }
+      state.syncingModels = true;
       const btn = $("btnSyncModels");
-      const origText = btn ? btn.textContent : "";
+      const defaultLabel = "📡 同步厂商模型";
       if (btn) {
         btn.disabled = true;
         btn.textContent = providerId ? "⏳ 同步中..." : "⏳ 正在同步各厂商模型...";
@@ -3979,8 +4237,8 @@
             proxy_url: $("inpCustomProxy")?.value || "",
           }),
         });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || "同步失败");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || `同步失败 (HTTP ${res.status})`);
         await loadProviders();
         if (providerId) {
           const r = (data.results || {})[providerId];
@@ -4001,9 +4259,10 @@
       } catch (e) {
         showToast("同步厂商模型失败: " + e.message, "error", 4500);
       } finally {
+        state.syncingModels = false;
         if (btn) {
           btn.disabled = false;
-          btn.textContent = origText || "📡 同步厂商模型";
+          btn.textContent = defaultLabel;
         }
       }
     }
@@ -4055,6 +4314,7 @@
     $("btnSelectAll").addEventListener("click", () => { $("chkAll").checked = true; state.providers.forEach(p => { if (p.has_credential) state.selectedIds.add(p.id); }); renderKpis(); renderTable(); });
     $("btnSelectNone").addEventListener("click", () => { $("chkAll").checked = false; state.selectedIds.clear(); renderKpis(); renderTable(); });
     $("btnClearResults").addEventListener("click", () => {
+      if (state.streamRenderTimer) { clearTimeout(state.streamRenderTimer); state.streamRenderTimer = null; }
       state.results = {}; state.roundHistory = {}; state.liveState = {}; state.mtResults = {};
       state.viewingHistoryId = "current";
       if ($("selHistory")) $("selHistory").value = "current";
@@ -4124,6 +4384,12 @@
 
     window.addEventListener("pagehide", notifyClientLeave);
     window.addEventListener("beforeunload", notifyClientLeave);
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) {
+        lifecycleClosed = false;
+        startLifecycleHeartbeat();
+      }
+    });
 
     // Boot
     startLifecycleHeartbeat();

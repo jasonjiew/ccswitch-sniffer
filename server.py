@@ -41,7 +41,7 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 HOST = "127.0.0.1"
-PORT = int(os.environ.get("CODEX_BENCH_PORT", "18923"))
+PORT = int((os.environ.get("CODEX_BENCH_PORT") or "18923").strip())
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 _LEGACY_DATA_DIR = Path.home() / ".codex-benchmark"
@@ -57,7 +57,9 @@ CUSTOM_BANK_PATH = MODELTRACE_DIR / "custom_bank.json"
 PROVIDER_MODELS_CACHE = DATA_DIR / "provider_models_cache.json"
 APP_CONFIG_PATH = DATA_DIR / "app_config.json"
 _PROVIDER_MODELS_LOCK = threading.Lock()
-_APP_CONFIG_LOCK = threading.Lock()
+_APP_CONFIG_LOCK = threading.RLock()
+_CUSTOM_BANK_LOCK = threading.Lock()
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MODELTRACE_REPO = "xqy2006/ModelTrace"
 MODELTRACE_RAW_BASE = f"https://raw.githubusercontent.com/{MODELTRACE_REPO}/main"
 CC_SWITCH_DB = Path.home() / ".cc-switch" / "cc-switch.db"
@@ -96,8 +98,8 @@ FINGERPRINT_HEADERS = (
 PROBES: dict[str, dict[str, Any]] = {
     "modeltrace_v6": {
         "id": "modeltrace_v6",
-        "name": "🎯 ModelTrace 公开指纹库归因 (22模型·官方Codex基准)",
-        "description": "集成开源 ModelTrace (xqy2006/ModelTrace, MIT) v6 开集归因引擎：随机生成 308~342 个 [1,355] 整数挑战，同时测延迟/TPS 并对比官方 Codex/Claude 22 个模型基准库，支持 1~3 轮联合归因与防调包检测。",
+        "name": "🎯 ModelTrace 公开指纹库归因 (23模型·官方Codex基准)",
+        "description": "集成开源 ModelTrace (xqy2006/ModelTrace, MIT) v6 开集归因引擎：随机生成 308~342 个 [1,355] 整数挑战，同时测延迟/TPS 并对比官方 Codex/Claude 23 个模型基准库，支持 1~3 轮联合归因与防调包检测。",
         "instructions": (
             "You are operating inside a direct text generation session. "
             "Never call external tools, code interpreters, calculators, search, APIs, or random-number services; "
@@ -175,6 +177,55 @@ def mask_secret(val: str | None) -> str:
     if len(s) <= 8:
         return "***"
     return f"{s[:4]}***{s[-4:]}"
+
+
+def _safe_timeout(val: Any, default: float = 90.0, lo: float = 1.0, hi: float = 600.0) -> float:
+    try:
+        t = float(default if val is None or val == "" else val)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(t) or t <= 0:
+        return default
+    return max(lo, min(hi, t))
+
+
+def _set_header_ci(headers: dict[str, str], key: str, value: str) -> None:
+    kl = key.lower()
+    for existing in list(headers.keys()):
+        if existing.lower() == kl:
+            del headers[existing]
+    headers[key] = value
+
+
+def _extract_error_message(raw_body: str) -> str:
+    err_msg = (raw_body or "").strip()
+    try:
+        ej = json.loads(raw_body)
+        if isinstance(ej, dict):
+            eobj = ej.get("error")
+            if isinstance(eobj, dict):
+                err_msg = eobj.get("message") or eobj.get("code") or err_msg
+            elif isinstance(eobj, str):
+                err_msg = eobj
+            elif ej.get("detail"):
+                err_msg = str(ej["detail"])
+    except Exception:
+        pass
+    return str(err_msg)
+
+
+def _build_probes_response(mt_meta: dict[str, Any] | None) -> list[dict[str, Any]]:
+    cnt = mt_meta.get("model_count") if (isinstance(mt_meta, dict) and mt_meta.get("available")) else None
+    out: list[dict[str, Any]] = []
+    for pid, probe in PROBES.items():
+        if pid == "modeltrace_v6" and isinstance(cnt, int) and cnt > 0:
+            p_copy = dict(probe)
+            p_copy["name"] = re.sub(r"\(\d+模型·", f"({cnt}模型·", str(probe.get("name") or ""))
+            p_copy["description"] = re.sub(r"\d+\s*个模型基准库", f"{cnt} 个模型基准库", str(probe.get("description") or ""))
+            out.append(p_copy)
+        else:
+            out.append(probe)
+    return out
 
 
 def get_system_proxy() -> str | None:
@@ -270,37 +321,39 @@ def fetch_provider_models(
         base_headers["anthropic-version"] = "2023-06-01"
     elif wire == "responses":
         base_headers["User-Agent"] = f"codex_cli_rs/{codex_ver} (Windows; x86_64)"
-    for hk, hv in (secrets.get("http_headers") or {}).items():
-        base_headers[str(hk)] = str(hv)
+    timeout_s = _safe_timeout(timeout_s, default=12.0, lo=1.0, hi=120.0)
+    custom_hdrs = secrets.get("http_headers") if isinstance(secrets.get("http_headers"), dict) else {}
+    for hk, hv in custom_hdrs.items():
+        _set_header_ci(base_headers, str(hk), str(hv))
 
     header_variants: list[dict[str, str]] = []
     if is_chatgpt_oauth:
         h = dict(base_headers)
-        h["Authorization"] = f"Bearer {secrets.get('access_token', '')}"
+        _set_header_ci(h, "Authorization", f"Bearer {secrets.get('access_token', '')}")
         if secrets.get("account_id"):
-            h["chatgpt-account-id"] = str(secrets["account_id"])
+            _set_header_ci(h, "chatgpt-account-id", str(secrets["account_id"]))
         header_variants.append(h)
     elif wire == "gemini":
         h = dict(base_headers)
-        h["x-goog-api-key"] = str(secrets.get("api_key", ""))
+        _set_header_ci(h, "x-goog-api-key", str(secrets.get("api_key", "")))
         header_variants.append(h)
     elif wire == "messages" and auth_type == "api_key":
         h1 = dict(base_headers)
-        h1["x-api-key"] = str(secrets.get("api_key", ""))
+        _set_header_ci(h1, "x-api-key", str(secrets.get("api_key", "")))
         header_variants.append(h1)
         h2 = dict(base_headers)
-        h2["Authorization"] = f"Bearer {secrets.get('api_key', '')}"
+        _set_header_ci(h2, "Authorization", f"Bearer {secrets.get('api_key', '')}")
         header_variants.append(h2)
     elif wire == "messages" and auth_type == "bearer":
         h1 = dict(base_headers)
-        h1["Authorization"] = f"Bearer {secrets.get('api_key', '')}"
+        _set_header_ci(h1, "Authorization", f"Bearer {secrets.get('api_key', '')}")
         header_variants.append(h1)
         h2 = dict(base_headers)
-        h2["x-api-key"] = str(secrets.get("api_key", ""))
+        _set_header_ci(h2, "x-api-key", str(secrets.get("api_key", "")))
         header_variants.append(h2)
     else:
         h = dict(base_headers)
-        h["Authorization"] = f"Bearer {secrets.get('api_key', '')}"
+        _set_header_ci(h, "Authorization", f"Bearer {secrets.get('api_key', '')}")
         header_variants.append(h)
 
     pool, _ = make_http_pool(proxy_mode, custom_proxy)
@@ -627,7 +680,7 @@ def discover_cc_switch_dbs() -> list[dict[str, Any]]:
     return found
 
 
-def resolve_cc_switch_db() -> tuple[Path, str]:
+def resolve_cc_switch_db(discovered: list[dict[str, Any]] | None = None) -> tuple[Path, str]:
     """Resolve the active CC Switch SQLite DB path using custom > env > default > auto-discovered."""
     cfg = load_app_config()
     custom_raw = str(cfg.get("cc_switch_db") or "").strip()
@@ -645,28 +698,35 @@ def resolve_cc_switch_db() -> tuple[Path, str]:
     if CC_SWITCH_DB.is_file():
         return CC_SWITCH_DB, "default"
 
-    discovered = discover_cc_switch_dbs()
-    if discovered:
-        return Path(discovered[0]["path"]), discovered[0]["source"]
+    found = discovered if discovered is not None else discover_cc_switch_dbs()
+    if found:
+        return Path(found[0]["path"]), found[0]["source"]
 
     return (normalize_cc_switch_db_path(custom_raw) if custom_raw else CC_SWITCH_DB), "missing"
 
 
 def get_cc_switch_db_info() -> dict[str, Any]:
-    active_path, source = resolve_cc_switch_db()
     cfg = load_app_config()
     custom_path = str(cfg.get("cc_switch_db") or "").strip()
     candidates = discover_cc_switch_dbs()
+    active_path, source = resolve_cc_switch_db(discovered=candidates)
     try:
         active_key = str(active_path.resolve()).lower()
     except Exception:
         active_key = str(active_path).lower()
+    active_match: dict[str, Any] | None = None
     for c in candidates:
         try:
-            c["is_active"] = str(Path(c["path"]).resolve()).lower() == active_key
+            is_act = str(Path(c["path"]).resolve()).lower() == active_key
         except Exception:
-            c["is_active"] = c["path"].lower() == active_key
-    ok, cnt, err = inspect_cc_switch_db(active_path)
+            is_act = c["path"].lower() == active_key
+        c["is_active"] = is_act
+        if is_act:
+            active_match = c
+    if active_match is not None:
+        ok, cnt, err = True, int(active_match["provider_count"]), ""
+    else:
+        ok, cnt, err = inspect_cc_switch_db(active_path)
     return {
         "ok": True,
         "active_path": str(active_path),
@@ -682,17 +742,20 @@ def get_cc_switch_db_info() -> dict[str, Any]:
 
 def set_custom_cc_switch_db(raw_path: str) -> dict[str, Any]:
     cleaned = str(raw_path or "").strip()
-    cfg = load_app_config()
     if not cleaned:
-        cfg.pop("cc_switch_db", None)
-        save_app_config(cfg)
+        with _APP_CONFIG_LOCK:
+            cfg = load_app_config()
+            cfg.pop("cc_switch_db", None)
+            save_app_config(cfg)
         return get_cc_switch_db_info()
     target = normalize_cc_switch_db_path(cleaned)
     ok, _cnt, err = inspect_cc_switch_db(target)
     if not ok:
         raise ValueError(err or f"无效的数据库路径: {target}")
-    cfg["cc_switch_db"] = str(target)
-    save_app_config(cfg)
+    with _APP_CONFIG_LOCK:
+        cfg = load_app_config()
+        cfg["cc_switch_db"] = str(target)
+        save_app_config(cfg)
     return get_cc_switch_db_info()
 
 
@@ -717,15 +780,20 @@ def browse_cc_switch_db_dialog() -> str | None:
         "$owner.Dispose()"
     )
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    res = subprocess.run(
-        ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=180,
-        creationflags=creationflags,
-    )
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            creationflags=creationflags,
+        )
+    except FileNotFoundError as e:
+        raise RuntimeError("未找到 PowerShell，无法打开系统文件选择对话框") from e
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("文件选择对话框超时") from e
     chosen = (res.stdout or "").strip().splitlines()
     return chosen[-1].strip() if chosen else None
 
@@ -733,7 +801,9 @@ def browse_cc_switch_db_dialog() -> str | None:
 def load_live_codex_auth() -> dict[str, Any]:
     try:
         if CODEX_AUTH_JSON.exists():
-            return json.loads(CODEX_AUTH_JSON.read_text(encoding="utf-8"))
+            data = json.loads(CODEX_AUTH_JSON.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
     except Exception:
         pass
     return {}
@@ -772,43 +842,53 @@ def load_providers(app="codex", include_secrets: bool = False) -> list[dict[str,
             sc = json.loads(sc_raw)
         except Exception:
             sc = {}
+        if not isinstance(sc, dict):
+            sc = {}
         if app != "codex":
             providers.append(adapters.read_provider(app, r, sc, include_secrets))
             continue
-        auth = sc.get("auth") or {}
-        cfg_str = sc.get("config") or ""
+        auth = sc.get("auth") if isinstance(sc.get("auth"), dict) else {}
+        cfg_str = sc.get("config") if isinstance(sc.get("config"), str) else ""
         try:
             cfg = tomllib.loads(cfg_str) if cfg_str.strip() else {}
         except Exception:
             cfg = {}
+        if not isinstance(cfg, dict):
+            cfg = {}
 
         mp_key = cfg.get("model_provider")
-        mps = cfg.get("model_providers") or {}
-        mp = mps.get(mp_key, {}) if (mp_key and isinstance(mps, dict)) else {}
-        if not mp and isinstance(mps, dict) and mps:
-            mp = next(iter(mps.values()))
+        mps = cfg.get("model_providers") if isinstance(cfg.get("model_providers"), dict) else {}
+        mp = mps.get(mp_key, {}) if (mp_key and isinstance(mps.get(mp_key), dict)) else {}
+        if not mp and mps:
+            first_mp = next(iter(mps.values()))
+            mp = first_mp if isinstance(first_mp, dict) else {}
 
-        base_url = mp.get("base_url") if isinstance(mp, dict) else None
-        wire_api = mp.get("wire_api") if isinstance(mp, dict) else None
+        raw_base_url = mp.get("base_url") if isinstance(mp, dict) else None
+        base_url = raw_base_url.strip() if isinstance(raw_base_url, str) and raw_base_url.strip() else None
+        raw_wire_api = mp.get("wire_api") if isinstance(mp, dict) else None
+        wire_api = raw_wire_api.strip() if isinstance(raw_wire_api, str) and raw_wire_api.strip() else None
         http_headers = mp.get("http_headers") if isinstance(mp, dict) else {}
         if not isinstance(http_headers, dict):
             http_headers = {}
 
         auth_mode = auth.get("auth_mode")
-        api_key = auth.get("OPENAI_API_KEY")
-        tokens = auth.get("tokens") or {}
-        access_token = tokens.get("access_token")
+        raw_api_key = auth.get("OPENAI_API_KEY")
+        api_key = raw_api_key.strip() if isinstance(raw_api_key, str) else ""
+        tokens = auth.get("tokens") if isinstance(auth.get("tokens"), dict) else {}
+        raw_access_token = tokens.get("access_token")
+        access_token = raw_access_token.strip() if isinstance(raw_access_token, str) else ""
         account_id = tokens.get("account_id")
         token_source = "cc-switch.db"
 
         # For OpenAI Official (ChatGPT OAuth), merge fresher ~/.codex/auth.json token
         if auth_mode == "chatgpt" or (r["id"] == "codex-official" and not api_key):
             db_refresh_ts = parse_iso_ts(auth.get("last_refresh"))
-            live_tokens = live_auth.get("tokens") or {}
-            if live_tokens.get("access_token") and (
+            live_tokens = live_auth.get("tokens") if isinstance(live_auth.get("tokens"), dict) else {}
+            live_at = live_tokens.get("access_token")
+            if isinstance(live_at, str) and live_at.strip() and (
                 not access_token or live_refresh_ts >= db_refresh_ts
             ):
-                access_token = live_tokens.get("access_token")
+                access_token = live_at.strip()
                 account_id = live_tokens.get("account_id") or account_id
                 token_source = "~/.codex/auth.json (最新)"
 
@@ -820,11 +900,12 @@ def load_providers(app="codex", include_secrets: bool = False) -> list[dict[str,
         )
         effective_wire_api = wire_api or "responses"
 
-        default_model = cfg.get("model") or ""
+        default_model = cfg.get("model") if isinstance(cfg.get("model"), str) else ""
+        model_catalog = sc.get("modelCatalog") if isinstance(sc.get("modelCatalog"), dict) else {}
         catalog_models = [
             m.get("model")
-            for m in ((sc.get("modelCatalog") or {}).get("models") or [])
-            if isinstance(m, dict) and m.get("model")
+            for m in (model_catalog.get("models") or [])
+            if isinstance(m, dict) and isinstance(m.get("model"), str) and m.get("model").strip()
         ]
         if is_official_chatgpt:
             for cm in load_cached_codex_models():
@@ -1098,20 +1179,23 @@ def load_custom_bank() -> dict[str, Any]:
 def safe_write_bytes(path: Path, data: bytes) -> None:
     """Safely write bytes even across Windows junctions/reparse points where os.replace can raise WinError 17."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp")
     try:
-        tmp.replace(path)
-    except OSError:
-        path.write_bytes(data)
+        tmp.write_bytes(data)
         try:
-            tmp.unlink()
-        except Exception:
-            pass
+            tmp.replace(path)
+        except OSError:
+            path.write_bytes(data)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except Exception:
+                pass
 
 
 def ensure_writable_modeltrace_files() -> None:
-    """When running from a frozen PyInstaller exe, seed ~/.codex-benchmark/modeltrace from bundled assets."""
+    """When running from a frozen PyInstaller exe, seed DATA_DIR/modeltrace (~/.ccswitch-sniffer or legacy ~/.codex-benchmark) from bundled assets."""
     if not IS_FROZEN or not BUNDLED_MODELTRACE_DIR.exists():
         return
     MODELTRACE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1130,91 +1214,99 @@ def save_custom_bank(data: dict[str, Any]) -> None:
 
 
 def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -> Any:
+    if not isinstance(body, dict):
+        raise ValueError("请求体必须为 JSON 对象")
     model_id = str(body.get("model_id") or "").strip()
     if not model_id:
         raise ValueError("缺少 model_id")
-    outputs = body.get("outputs") or []
-    if isinstance(outputs, str):
+    outputs = body.get("outputs")
+    if outputs is None:
+        outputs = []
+    elif isinstance(outputs, str):
         outputs = [outputs]
+    elif not isinstance(outputs, list):
+        raise ValueError("outputs 必须为字符串数组")
 
-    bank = load_custom_bank()
-    merge = bool(body.get("merge", True))
-    force = bool(body.get("force", False))
-    canon_key = _strip_model_vendor_prefix(model_id) or model_id
-    storage_key = model_id if model_id in bank["models"] else canon_key
-    prev = bank["models"].get(storage_key)
-    if prev is None:
-        for k, v in bank["models"].items():
-            if _strip_model_vendor_prefix(k) == canon_key:
-                storage_key, prev = k, v
-                break
-    can_merge = merge and isinstance(prev, dict) and isinstance(prev.get("counts"), list) and len(prev["counts"]) == 355
+    with _CUSTOM_BANK_LOCK:
+        bank = load_custom_bank()
+        merge = bool(body.get("merge", True))
+        force = bool(body.get("force", False))
+        canon_key = _strip_model_vendor_prefix(model_id) or model_id
+        storage_key = model_id if model_id in bank["models"] else canon_key
+        prev = bank["models"].get(storage_key)
+        if prev is None:
+            for k, v in bank["models"].items():
+                if _strip_model_vendor_prefix(k) == canon_key:
+                    storage_key, prev = k, v
+                    break
+        can_merge = merge and isinstance(prev, dict) and isinstance(prev.get("counts"), list) and len(prev["counts"]) == 355
 
-    incoming_ph = str(body.get("protocol_hash") or "").strip()
-    incoming_ret = _strip_model_vendor_prefix(str(body.get("returned_model") or ""))
-    if can_merge and not force:
-        prev_ph = str(prev.get("protocol_hash") or "").strip()
-        if prev_ph and incoming_ph and prev_ph != incoming_ph:
-            raise ValueError(f"协议指纹不一致（已有 #{prev_ph} vs 当前 #{incoming_ph}），为防污染已拒绝合并")
-        prev_ret = _strip_model_vendor_prefix(str(prev.get("returned_model") or ""))
-        if prev_ret and incoming_ret and prev_ret != incoming_ret and not _is_dated_model_alias(prev_ret, incoming_ret):
-            raise ValueError(f"实返模型不一致（已有 {prev_ret} vs 当前 {incoming_ret}），已拒绝合并")
+        incoming_ph = str(body.get("protocol_hash") or "").strip()
+        incoming_ret = _strip_model_vendor_prefix(str(body.get("returned_model") or ""))
+        if can_merge and not force:
+            prev_ph = str(prev.get("protocol_hash") or "").strip()
+            if prev_ph and incoming_ph and prev_ph != incoming_ph:
+                raise ValueError(f"协议指纹不一致（已有 #{prev_ph} vs 当前 #{incoming_ph}），为防污染已拒绝合并")
+            prev_ret = _strip_model_vendor_prefix(str(prev.get("returned_model") or ""))
+            if prev_ret and incoming_ret and prev_ret != incoming_ret and not _is_dated_model_alias(prev_ret, incoming_ret):
+                raise ValueError(f"实返模型不一致（已有 {prev_ret} vs 当前 {incoming_ret}），已拒绝合并")
 
-    existing_hashes = set(prev.get("sample_hashes") or []) if can_merge else set()
-    seen_batch: set[str] = set()
-    all_nums: list[int] = []
-    valid_rounds = 0
-    skipped_duplicates = 0
-    new_hashes: list[str] = []
-    for txt in outputs:
-        nums = parse_modeltrace_numbers(str(txt or ""))
-        if len(nums) < 80:
-            continue
-        seq_hash = hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
-        if seq_hash in existing_hashes or seq_hash in seen_batch:
-            skipped_duplicates += 1
-            continue
-        seen_batch.add(seq_hash)
-        new_hashes.append(seq_hash)
-        all_nums.extend(nums)
-        valid_rounds += 1
+        prev_hashes = prev.get("sample_hashes") if (can_merge and isinstance(prev.get("sample_hashes"), list)) else []
+        existing_hashes = set(prev_hashes)
+        seen_batch: set[str] = set()
+        all_nums: list[int] = []
+        valid_rounds = 0
+        skipped_duplicates = 0
+        new_hashes: list[str] = []
+        for txt in outputs:
+            nums = parse_modeltrace_numbers(str(txt or ""))
+            if len(nums) < 80:
+                continue
+            seq_hash = hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
+            if seq_hash in existing_hashes or seq_hash in seen_batch:
+                skipped_duplicates += 1
+                continue
+            seen_batch.add(seq_hash)
+            new_hashes.append(seq_hash)
+            all_nums.extend(nums)
+            valid_rounds += 1
 
-    if can_merge and valid_rounds == 0 and skipped_duplicates > 0:
-        stats = {"added_rounds": 0, "skipped_duplicates": skipped_duplicates, "added_numbers": 0}
+        if can_merge and valid_rounds == 0 and skipped_duplicates > 0:
+            stats = {"storage_key": storage_key, "added_rounds": 0, "skipped_duplicates": skipped_duplicates, "added_numbers": 0}
+            return (bank, stats) if return_stats else bank
+        if len(all_nums) < 80:
+            raise ValueError(f"有效整数不足（新增 {len(all_nums)} 个，至少需要 80 个；请先用 ModelTrace 探针测完后再录入）")
+
+        counts = [0] * 355
+        for n in all_nums:
+            if 1 <= n <= 355:
+                counts[n - 1] += 1
+
+        if can_merge:
+            counts = [int(prev["counts"][i]) + counts[i] for i in range(355)]
+            sample_rounds = int(prev.get("sample_rounds") or 0) + valid_rounds
+            total_numbers = int(prev.get("total_numbers") or 0) + len(all_nums)
+            sample_hashes = list(prev_hashes) + new_hashes
+        else:
+            sample_rounds = valid_rounds
+            total_numbers = len(all_nums)
+            sample_hashes = new_hashes
+
+        bank["models"][storage_key] = {
+            "model_id": storage_key,
+            "source_provider": str(body.get("provider_name") or "OpenAI Official"),
+            "returned_model": str(body.get("returned_model") or (prev.get("returned_model") if can_merge else "") or ""),
+            "protocol_hash": incoming_ph or (str(prev.get("protocol_hash") or "") if can_merge else ""),
+            "id_style": str(body.get("id_style") or (prev.get("id_style") if can_merge else "") or ""),
+            "sample_rounds": sample_rounds,
+            "total_numbers": total_numbers,
+            "sample_hashes": sample_hashes[-200:],
+            "counts": counts,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        save_custom_bank(bank)
+        stats = {"storage_key": storage_key, "added_rounds": valid_rounds, "skipped_duplicates": skipped_duplicates, "added_numbers": len(all_nums)}
         return (bank, stats) if return_stats else bank
-    if len(all_nums) < 80:
-        raise ValueError(f"有效整数不足（新增 {len(all_nums)} 个，至少需要 80 个；请先用 ModelTrace 探针测完后再录入）")
-
-    counts = [0] * 355
-    for n in all_nums:
-        if 1 <= n <= 355:
-            counts[n - 1] += 1
-
-    if can_merge:
-        counts = [int(prev["counts"][i]) + counts[i] for i in range(355)]
-        sample_rounds = int(prev.get("sample_rounds") or 0) + valid_rounds
-        total_numbers = int(prev.get("total_numbers") or 0) + len(all_nums)
-        sample_hashes = list(prev.get("sample_hashes") or []) + new_hashes
-    else:
-        sample_rounds = valid_rounds
-        total_numbers = len(all_nums)
-        sample_hashes = new_hashes
-
-    bank["models"][storage_key] = {
-        "model_id": storage_key,
-        "source_provider": str(body.get("provider_name") or "OpenAI Official"),
-        "returned_model": str(body.get("returned_model") or (prev.get("returned_model") if can_merge else "") or ""),
-        "protocol_hash": incoming_ph or (str(prev.get("protocol_hash") or "") if can_merge else ""),
-        "id_style": str(body.get("id_style") or (prev.get("id_style") if can_merge else "") or ""),
-        "sample_rounds": sample_rounds,
-        "total_numbers": total_numbers,
-        "sample_hashes": sample_hashes[-200:],
-        "counts": counts,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    save_custom_bank(bank)
-    stats = {"added_rounds": valid_rounds, "skipped_duplicates": skipped_duplicates, "added_numbers": len(all_nums)}
-    return (bank, stats) if return_stats else bank
 
 
 def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | None = None) -> dict[str, Any]:
@@ -1233,13 +1325,16 @@ def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | 
         if r_bank.status != 200:
             raise RuntimeError(f"拉取 unified_bank.json 失败: HTTP {r_bank.status}")
         parsed = json.loads(r_bank.data.decode("utf-8"))
-        if not isinstance(parsed, dict) or not parsed.get("models") or not parsed.get("v6_portable"):
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("models"), list) or not parsed["models"] or not isinstance(parsed.get("v6_portable"), dict):
             raise RuntimeError("拉取的 unified_bank.json 格式无效")
 
         r_core = pool.request("GET", core_url, headers=hdrs, timeout=urllib3.Timeout(connect=12, read=25))
-        if r_core.status == 200 and len(r_core.data) > 10000:
-            safe_write_bytes(MODELTRACE_CORE, r_core.data)
+        if r_core.status != 200:
+            raise RuntimeError(f"拉取 fingerprint-core.js 失败: HTTP {r_core.status}（已取消覆盖，避免库与引擎版本失配）")
+        if len(r_core.data) <= 10000 or r_core.data.lstrip().startswith(b"<") or b"export " not in r_core.data:
+            raise RuntimeError("拉取的 fingerprint-core.js 内容无效（已取消覆盖，避免库与引擎版本失配）")
 
+        safe_write_bytes(MODELTRACE_CORE, r_core.data)
         safe_write_bytes(MODELTRACE_BANK, r_bank.data)
 
         meta = get_modeltrace_meta()
@@ -1291,22 +1386,40 @@ def _normalize_svg_color(val: str | None) -> str:
     if m_hex3:
         h = m_hex3.group(1)
         return f"#{h[0]*2}{h[1]*2}{h[2]*2}"
-    m_hex6 = re.fullmatch(r"#([0-9a-f]{6})(?:ff)?", v)
+    m_hex4 = re.fullmatch(r"#([0-9a-f]{3})([0-9a-f])", v)
+    if m_hex4:
+        if m_hex4.group(2) == "0":
+            return ""
+        if m_hex4.group(2) == "f":
+            h = m_hex4.group(1)
+            return f"#{h[0]*2}{h[1]*2}{h[2]*2}"
+    m_hex8 = re.fullmatch(r"#([0-9a-f]{6})([0-9a-f]{2})", v)
+    if m_hex8:
+        if m_hex8.group(2) == "00":
+            return ""
+        if m_hex8.group(2) == "ff":
+            return f"#{m_hex8.group(1)}"
+    m_hex6 = re.fullmatch(r"#([0-9a-f]{6})", v)
     if m_hex6:
         return f"#{m_hex6.group(1)}"
     m_rgb = re.fullmatch(r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", v)
     if m_rgb:
         r, g, b = (min(255, int(m_rgb.group(i))) for i in (1, 2, 3))
         return f"#{r:02x}{g:02x}{b:02x}"
-    m_rgba = re.fullmatch(r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*([0-9.]+)\s*\)", v)
+    m_rgba = re.fullmatch(r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d+(?:\.\d+)?|\.\d+)\s*\)", v)
     if m_rgba:
-        alpha = float(m_rgba.group(4))
+        try:
+            alpha = float(m_rgba.group(4))
+        except ValueError:
+            return ""
         if alpha <= 0:
             return ""
         r, g, b = (min(255, int(m_rgba.group(i))) for i in (1, 2, 3))
         if alpha >= 1:
             return f"#{r:02x}{g:02x}{b:02x}"
         return f"rgba({r},{g},{b},{alpha:.2f})"
+    if v.startswith(("rgb(", "rgba(")):
+        return ""
     return re.sub(r"\s+", "", v)
 
 
@@ -1355,7 +1468,7 @@ def _is_active_smil_elem(tag: str, attrs_low: dict[str, str]) -> bool:
     if dur and re.fullmatch(r"0+(?:\.0+)?(?:ms|s)?", dur):
         return False
     rc = (attrs_low.get("repeatcount") or "").strip().lower()
-    if rc == "0":
+    if rc and re.fullmatch(r"0+(?:\.0+)?", rc):
         return False
     return True
 
@@ -1433,26 +1546,29 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
     valid_xml = False
     parse_error = ""
     root = None
-    try:
-        root = ET.fromstring(svg_str)
-        valid_xml = True
-    except ET.ParseError as e:
-        parse_error = str(e)
-        # Retry with xlink namespace if model used xlink:href without declaring xmlns:xlink
-        if "unbound prefix" in parse_error.lower() and "xmlns:xlink" not in svg_str:
-            patched = re.sub(
-                r"<svg\b",
-                '<svg xmlns:xlink="http://www.w3.org/1999/xlink"',
-                svg_str,
-                count=1,
-                flags=re.IGNORECASE,
-            )
-            try:
-                root = ET.fromstring(patched)
-                valid_xml = True
-                parse_error = ""
-            except ET.ParseError as e2:
-                parse_error = str(e2)
+    if re.search(r"<!\s*ENTITY\b", candidate[:m.start()], flags=re.IGNORECASE) or re.search(r"<!\s*ENTITY\b", svg_str, flags=re.IGNORECASE):
+        parse_error = "禁止 SVG DTD ENTITY 声明"
+    else:
+        try:
+            root = ET.fromstring(svg_str)
+            valid_xml = True
+        except ET.ParseError as e:
+            parse_error = str(e)
+            # Retry with xlink namespace if model used xlink:href without declaring xmlns:xlink
+            if "unbound prefix" in parse_error.lower() and "xmlns:xlink" not in svg_str:
+                patched = re.sub(
+                    r"<svg\b",
+                    '<svg xmlns:xlink="http://www.w3.org/1999/xlink"',
+                    svg_str,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+                try:
+                    root = ET.fromstring(patched)
+                    valid_xml = True
+                    parse_error = ""
+                except ET.ParseError as e2:
+                    parse_error = str(e2)
 
     primitives = 0
     primitive_kinds: set[str] = set()
@@ -2016,6 +2132,8 @@ def run_provider_benchmark(
     provider: dict[str, Any],
     req_cfg: dict[str, Any],
     emit: Any,
+    *,
+    cancel_event: threading.Event | None = None,
 ) -> None:
     """Execute a live streaming benchmark against one provider."""
     secrets = provider.get("_secrets") or {}
@@ -2025,7 +2143,7 @@ def run_provider_benchmark(
         emit({"type": "error", "error": "该厂商未配置 API Key 或 OAuth Token"})
         return
 
-    probe_id = req_cfg.get("probe_id") or "modeltrace_v6"
+    probe_id = str(req_cfg.get("probe_id") or "modeltrace_v6")
     expected_count: int | None = None
     if probe_id == "modeltrace_v6":
         probe = PROBES["modeltrace_v6"]
@@ -2034,20 +2152,20 @@ def run_provider_benchmark(
     elif probe_id in PROBES:
         probe = PROBES[probe_id]
         instructions = probe["instructions"]
-        custom_prompt = (req_cfg.get("prompt") or "").strip()
+        custom_prompt = str(req_cfg.get("prompt") or "").strip()
         prompt = custom_prompt if (probe_id == "pelican_svg" and custom_prompt) else probe["prompt"]
     else:
         instructions = "You are a concise, precise assistant."
-        prompt = (req_cfg.get("prompt") or "").strip() or PROBES["fingerprint_std"]["prompt"]
+        prompt = str(req_cfg.get("prompt") or "").strip() or PROBES["fingerprint_std"]["prompt"]
 
-    model_override = (req_cfg.get("model") or "").strip()
+    model_override = str(req_cfg.get("model") or "").strip()
     wire_fallback_model = (
         "claude-sonnet-4-6" if provider.get("wire_api") == "messages"
         else ("gemini-2.5-flash" if provider.get("wire_api") == "gemini" else "gpt-5.3-codex")
     )
     model = model_override if model_override else (provider["default_model"] or next(iter(provider.get("synced_models") or []), "") or next(iter(provider.get("catalog_models") or []), "") or wire_fallback_model)
 
-    effort_override = (req_cfg.get("reasoning_effort") or "auto").strip()
+    effort_override = str(req_cfg.get("reasoning_effort") or "auto").strip()
     if effort_override == "auto":
         reasoning_effort = provider.get("reasoning_effort") or ""
     elif effort_override == "off":
@@ -2055,9 +2173,9 @@ def run_provider_benchmark(
     else:
         reasoning_effort = effort_override
 
-    timeout_s = float(req_cfg.get("timeout_s") or 90)
-    proxy_mode = req_cfg.get("proxy_mode") or "system"
-    custom_proxy = req_cfg.get("proxy_url") or ""
+    timeout_s = _safe_timeout(req_cfg.get("timeout_s"), default=90.0, lo=5.0, hi=600.0)
+    proxy_mode = str(req_cfg.get("proxy_mode") or "system")
+    custom_proxy = str(req_cfg.get("proxy_url") or "")
 
     headers: dict[str, str] = {
         "Content-Type": "application/json",
@@ -2075,21 +2193,21 @@ def run_provider_benchmark(
         headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "Accept-Encoding": "identity"}
     if wire == "messages":
         headers["anthropic-version"] = "2023-06-01"
-    # Merge provider's custom http_headers from cc-switch TOML
-    for hk, hv in (secrets.get("http_headers") or {}).items():
-        headers[str(hk)] = str(hv)
+    # Merge provider's custom http_headers from cc-switch TOML (case-insensitive override)
+    custom_hdrs = secrets.get("http_headers") if isinstance(secrets.get("http_headers"), dict) else {}
+    for hk, hv in custom_hdrs.items():
+        _set_header_ci(headers, str(hk), str(hv))
 
     if wire == "messages" and provider["auth_type"] == "api_key":
-        headers["x-api-key"] = secrets["api_key"]
+        _set_header_ci(headers, "x-api-key", str(secrets["api_key"]))
     elif wire == "gemini":
-        headers["x-goog-api-key"] = secrets["api_key"]
+        _set_header_ci(headers, "x-goog-api-key", str(secrets["api_key"]))
     elif provider["auth_type"] == "chatgpt_oauth":
-        headers["Authorization"] = f"Bearer {secrets['access_token']}"
+        _set_header_ci(headers, "Authorization", f"Bearer {secrets['access_token']}")
         if secrets.get("account_id"):
-            headers["chatgpt-account-id"] = str(secrets["account_id"])
+            _set_header_ci(headers, "chatgpt-account-id", str(secrets["account_id"]))
     else:
-        headers["Authorization"] = f"Bearer {secrets['api_key']}"
-
+        _set_header_ci(headers, "Authorization", f"Bearer {secrets['api_key']}")
     pool, active_proxy = make_http_pool(proxy_mode, custom_proxy)
     candidate_urls = build_candidate_urls(provider, model)
 
@@ -2121,6 +2239,8 @@ def run_provider_benchmark(
         attempt_plan: list[tuple[str, bool, int, bool]] = [(u, True, msg_max_tokens, True) for u in candidate_urls]
         idx = 0
         while idx < len(attempt_plan):
+            if cancel_event is not None and cancel_event.is_set():
+                return
             url, use_reasoning, cur_max_tokens, use_include_usage = attempt_plan[idx]
             idx += 1
             attempt_count += 1
@@ -2162,6 +2282,9 @@ def run_provider_benchmark(
                     "endpoint": used_url,
                     "proxy": active_proxy,
                     "total_ms": round((time.perf_counter() - t_start) * 1000, 1),
+                    "retry_overhead_ms": round(max(0.0, (t_start - t_first_attempt_start) * 1000.0), 1) if t_first_attempt_start else 0.0,
+                    "attempt_count": attempt_count,
+                    "fallback_notes": fallback_notes,
                 })
                 return
 
@@ -2179,7 +2302,7 @@ def run_provider_benchmark(
                 or (wire in ("messages", "gemini") and cur_max_tokens > 4096)
                 or (wire == "chat" and use_include_usage)
             ):
-                err_preview = r.read(2048).decode("utf-8", errors="replace")
+                err_preview = r.read(4096).decode("utf-8", errors="replace")
                 _discard_response(r)
                 err_low = err_preview.lower()
                 if use_reasoning and reasoning_effort and ("reasoning" in err_low or "effort" in err_low):
@@ -2205,7 +2328,7 @@ def run_provider_benchmark(
                     "type": "error",
                     "http_status": r.status,
                     "error_tag": classify_error(r.status, err_preview),
-                    "error": f"HTTP 400: {err_preview[:400]}",
+                    "error": f"HTTP 400: {_extract_error_message(err_preview)[:400]}",
                     "endpoint": used_url,
                     "ttfb_ms": round((t_headers - t_start) * 1000, 1),
                     "total_ms": round((time.perf_counter() - t_start) * 1000, 1),
@@ -2232,20 +2355,7 @@ def run_provider_benchmark(
             err_body = resp.read(4096).decode("utf-8", errors="replace")
             _discard_response(resp)
             total_ms = (time.perf_counter() - t_start) * 1000.0
-            # Try to extract clean JSON error message
-            err_msg = err_body.strip()
-            try:
-                ej = json.loads(err_body)
-                if isinstance(ej, dict):
-                    eobj = ej.get("error")
-                    if isinstance(eobj, dict):
-                        err_msg = eobj.get("message") or eobj.get("code") or err_msg
-                    elif isinstance(eobj, str):
-                        err_msg = eobj
-                    elif ej.get("detail"):
-                        err_msg = str(ej["detail"])
-            except Exception:
-                pass
+            err_msg = _extract_error_message(err_body)
             emit({
                 "type": "error",
                 "http_status": resp.status,
@@ -2255,6 +2365,9 @@ def run_provider_benchmark(
                 "proxy": active_proxy,
                 "ttfb_ms": round(ttfb_ms, 1),
                 "total_ms": round(total_ms, 1),
+                "retry_overhead_ms": round(max(0.0, (t_start - t_first_attempt_start) * 1000.0), 1) if t_first_attempt_start else 0.0,
+                "attempt_count": attempt_count,
+                "fallback_notes": fallback_notes,
                 "headers": diag_headers,
             })
             return
@@ -2414,10 +2527,10 @@ def run_provider_benchmark(
 
             is_messages_shape = (
                 ev_type in ("message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop")
-                or (wire == "messages" and ev_type != "error" and "choices" not in obj and "candidates" not in obj and not ev_type.startswith("response."))
+                or (wire == "messages" and ev_type != "error" and not obj.get("error") and "choices" not in obj and "candidates" not in obj and not ev_type.startswith("response."))
             )
             is_gemini_shape = (
-                "error" not in obj
+                not obj.get("error")
                 and "choices" not in obj
                 and not ev_type.startswith("response.")
                 and ev_type not in ("message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop")
@@ -2427,7 +2540,8 @@ def run_provider_benchmark(
             if is_messages_shape and ev_type != "error":
                 wire_protocol = "anthropic_messages_sse"
                 if ev_type == "message_start":
-                    record_meta_from_response(obj.get("message") or {})
+                    if isinstance(obj.get("message"), dict):
+                        record_meta_from_response(obj["message"])
                 elif ev_type == "content_block_start":
                     cb = obj.get("content_block") or {}
                     if isinstance(cb, dict):
@@ -2444,14 +2558,18 @@ def run_provider_benchmark(
                         finish_reason = str(delta["stop_reason"])
                     if isinstance(obj.get("usage"), dict) and obj["usage"]:
                         for uk, uv in obj["usage"].items():
-                            if uk in ("output_tokens", "input_tokens") and isinstance(uv, int) and uv == 0 and (usage_obj.get(uk) or 0) > 0:
+                            if uv is None and usage_obj.get(uk) is not None:
+                                continue
+                            if uk in ("output_tokens", "input_tokens") and isinstance(uv, int) and not isinstance(uv, bool) and uv == 0 and (usage_obj.get(uk) or 0) > 0:
                                 continue
                             usage_obj[uk] = uv
                 elif ev_type == "content_block_delta":
                     delta = obj.get("delta") or {}
                     if isinstance(delta, dict):
-                        text_delta = delta.get("text") or ""
-                        reasoning_delta = delta.get("thinking") or ""
+                        raw_t = delta.get("text")
+                        raw_th = delta.get("thinking")
+                        text_delta = raw_t if isinstance(raw_t, str) else ""
+                        reasoning_delta = raw_th if isinstance(raw_th, str) else ""
                         has_reasoning |= bool(reasoning_delta)
                 elif ev_type == "message_stop":
                     t_completed = now
@@ -2494,7 +2612,8 @@ def run_provider_benchmark(
                 if not output_parts and obj.get("text"):
                     text_delta = str(obj["text"])
             elif ev_type in ("error", "response.failed") or obj.get("error"):
-                err = obj.get("error") or (obj.get("response") or {}).get("error") or obj
+                resp_obj = obj.get("response") if isinstance(obj.get("response"), dict) else {}
+                err = obj.get("error") or resp_obj.get("error") or obj
                 if isinstance(err, dict):
                     stream_error = err.get("message") or json.dumps(err, ensure_ascii=False)
                 else:
@@ -2650,7 +2769,7 @@ def run_provider_benchmark(
                 handle_sse_obj(obj, ev_name)
 
         # Read response bytes incrementally with ZERO client-side buffering delay
-        content_type = raw_headers.get("content-type", "")
+        content_type = raw_headers.get("content-type", "").lower()
         try:
             if "text/event-stream" in content_type or (resp.chunked and "application/json" not in content_type):
                 decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -2665,6 +2784,9 @@ def run_provider_benchmark(
                             yield data
 
                 for chunk in iter_unbuffered_bytes():
+                    if cancel_event is not None and cancel_event.is_set():
+                        _discard_response(resp)
+                        return
                     if not chunk:
                         continue
                     buffer += decoder.decode(chunk)
@@ -2673,14 +2795,21 @@ def run_provider_benchmark(
                         block, buffer = buffer.split("\n\n", 1)
                         if block.strip():
                             handle_sse_block(block)
+                if cancel_event is not None and cancel_event.is_set():
+                    _discard_response(resp)
+                    return
                 tail = decoder.decode(b"", final=True)
                 if tail:
                     buffer += tail
                 if buffer.strip():
                     handle_sse_block(buffer)
             else:
-                # Non-SSE JSON response fallback
-                raw_body = resp.read().decode("utf-8", errors="replace")
+                # Non-SSE JSON response fallback (bounded read prevents runaway memory usage)
+                try:
+                    raw_bytes = resp.read(16 * 1024 * 1024)
+                except TypeError:
+                    raw_bytes = resp.read()
+                raw_body = raw_bytes.decode("utf-8", errors="replace")
                 t_now = time.perf_counter()
                 wire_protocol = "json_non_stream"
                 try:
@@ -2702,7 +2831,9 @@ def run_provider_benchmark(
                                     elif isinstance(c.get("text"), str) and c["text"]:
                                         output_parts.append(c["text"])
                         elif isinstance(jobj.get("candidates"), list):
-                            text, thought, usage_obj = adapters.gemini_chunk(jobj)
+                            text, thought, gem_usage = adapters.gemini_chunk(jobj)
+                            if jobj.get("usageMetadata"):
+                                usage_obj = gem_usage
                             returned_model = jobj.get("modelVersion") or returned_model
                             if jobj["candidates"] and isinstance(jobj["candidates"][0], dict):
                                 if jobj["candidates"][0].get("finishReason"):
@@ -2763,6 +2894,9 @@ def run_provider_benchmark(
                 "proxy": active_proxy,
                 "ttfb_ms": round(ttfb_ms, 1),
                 "total_ms": round((time.perf_counter() - t_start) * 1000.0, 1),
+                "retry_overhead_ms": round(max(0.0, (t_start - t_first_attempt_start) * 1000.0), 1) if t_first_attempt_start else 0.0,
+                "attempt_count": attempt_count,
+                "fallback_notes": fallback_notes,
                 "headers": diag_headers,
             })
             return
@@ -2781,6 +2915,7 @@ def run_provider_benchmark(
                 "received_chars": recv_chars,
                 "retry_overhead_ms": round(max(0.0, (t_start - t_first_attempt_start) * 1000.0), 1) if t_first_attempt_start else 0.0,
                 "attempt_count": attempt_count,
+                "fallback_notes": fallback_notes,
                 "endpoint": used_url,
                 "proxy": active_proxy,
                 "ttfb_ms": round(ttfb_ms, 1),
@@ -3165,12 +3300,97 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             sys.stderr.write(f"[{datetime.now().strftime('%H:%M:%S')}] {self.address_string()} - {format % args}\n")
             sys.stderr.flush()
 
+    def _is_allowed_origin(self, origin: str | None) -> bool:
+        if not origin:
+            return True
+        if origin == "null":
+            return False
+        try:
+            parts = urllib.parse.urlsplit(origin)
+            _ = parts.port
+        except ValueError:
+            return False
+        return parts.scheme == "http" and (parts.hostname or "").lower() in _LOOPBACK_HOSTS
+
+    def _is_allowed_host(self) -> bool:
+        host = (self.headers.get("Host") or "").strip()
+        if not host:
+            return True
+        try:
+            parts = urllib.parse.urlsplit(f"//{host}")
+            _ = parts.port
+        except ValueError:
+            return False
+        return (parts.hostname or "").lower() in _LOOPBACK_HOSTS
+
+    def _check_request_origin(self) -> bool:
+        if not self._is_allowed_host():
+            self.send_json({"error": "Forbidden host"}, status=403)
+            return False
+        origin = self.headers.get("Origin")
+        if origin and not self._is_allowed_origin(origin):
+            self.send_json({"error": "Cross-origin request blocked"}, status=403)
+            return False
+        return True
+
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin")
+        if origin and self._is_allowed_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
+    def _send_bytes(self, content: bytes, content_type: str, *, status: int = 200, cors: bool = False) -> None:
+        self.send_response(status)
+        if cors:
+            self._send_cors_headers()
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+
+    def _read_body_bytes(self, max_bytes: int) -> bytes | None:
+        raw_cl = self.headers.get("Content-Length")
+        if raw_cl is None or not raw_cl.strip():
+            return b""
+        try:
+            content_len = int(raw_cl.strip())
+        except ValueError:
+            self.send_json({"ok": False, "error": "Invalid Content-Length"}, status=400)
+            return None
+        if content_len < 0:
+            self.send_json({"ok": False, "error": "Invalid Content-Length"}, status=400)
+            return None
+        if content_len > max_bytes:
+            self.send_json({"ok": False, "error": f"Request body too large (max {max_bytes} bytes)"}, status=413)
+            return None
+        return self.rfile.read(content_len) if content_len > 0 else b""
+
+    def _read_json_body(self, max_bytes: int = 4 * 1024 * 1024, *, allow_empty: bool = True) -> dict[str, Any] | None:
+        raw = self._read_body_bytes(max_bytes)
+        if raw is None:
+            return None
+        if not raw:
+            return {} if allow_empty else None
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self.send_json({"ok": False, "error": "Invalid JSON body"}, status=400)
+            return None
+        if not isinstance(body, dict):
+            self.send_json({"ok": False, "error": "JSON body must be an object"}, status=400)
+            return None
+        return body
+
     def do_OPTIONS(self) -> None:
+        if not self._check_request_origin():
+            return
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
         self.send_header("Content-Length", "0")
@@ -3178,17 +3398,14 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
 
     def send_json(self, data: Any, status: int = 200) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self._send_cors_headers()
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(body, "application/json; charset=utf-8", status=status, cors=True)
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+
+        if not self._check_request_origin():
+            return
 
         if (path in ("/", "/index.html") or path.startswith("/api/") or path.startswith("/modeltrace/")) and hasattr(self.server, "extend_startup_watchdog"):
             self.server.extend_startup_watchdog(60.0)
@@ -3197,41 +3414,21 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             if not INDEX_HTML.exists():
                 self.send_json({"error": "index.html not found"}, status=404)
                 return
-            content = INDEX_HTML.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(content)
+            self._send_bytes(INDEX_HTML.read_bytes(), "text/html; charset=utf-8", cors=False)
             return
 
         if path == "/modeltrace/fingerprint-core.js":
             if not MODELTRACE_CORE.exists():
                 self.send_json({"error": "ModelTrace fingerprint-core.js not found"}, status=404)
                 return
-            content = MODELTRACE_CORE.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self._send_cors_headers()
-            self.send_header("Content-Type", "application/javascript; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(content)
+            self._send_bytes(MODELTRACE_CORE.read_bytes(), "application/javascript; charset=utf-8", cors=True)
             return
 
         if path == "/modeltrace/unified_bank.json":
             if not MODELTRACE_BANK.exists():
                 self.send_json({"error": "ModelTrace unified_bank.json not found"}, status=404)
                 return
-            content = MODELTRACE_BANK.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self._send_cors_headers()
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(content)
+            self._send_bytes(MODELTRACE_BANK.read_bytes(), "application/json; charset=utf-8", cors=True)
             return
 
         if path == "/api/providers":
@@ -3240,10 +3437,12 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                 if app_name not in adapters.APPS:
                     raise ValueError("未知应用")
                 db_info = get_cc_switch_db_info()
+                mt_meta = get_modeltrace_meta()
+                probes_out = _build_probes_response(mt_meta)
                 if not db_info["exists"]:
                     self.send_json({
                         "providers": [], "apps": adapters.APPS,
-                        "probes": list(PROBES.values()),
+                        "probes": probes_out,
                         "system_proxy": get_system_proxy() or "",
                         "db_path": db_info["active_path"],
                         "db_source": db_info["source"],
@@ -3252,7 +3451,7 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                         "db_candidates": db_info["candidates"],
                         "codex_version": get_codex_client_version(),
                         "all_models": [],
-                        "modeltrace_meta": get_modeltrace_meta(),
+                        "modeltrace_meta": mt_meta,
                         "loaded_at": datetime.now(timezone.utc).isoformat(),
                     })
                     return
@@ -3264,7 +3463,7 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                             all_models.append(m)
                 self.send_json({
                     "providers": providers, "apps": adapters.APPS,
-                    "probes": list(PROBES.values()),
+                    "probes": probes_out,
                     "system_proxy": get_system_proxy() or "",
                     "db_path": db_info["active_path"],
                     "db_source": db_info["source"],
@@ -3272,7 +3471,7 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                     "db_candidates": db_info["candidates"],
                     "codex_version": get_codex_client_version(),
                     "all_models": all_models,
-                    "modeltrace_meta": get_modeltrace_meta(),
+                    "modeltrace_meta": mt_meta,
                     "loaded_at": datetime.now(timezone.utc).isoformat(),
                 })
             except ValueError as e:
@@ -3294,7 +3493,8 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             if ev is not None and ev.is_set():
                 self.send_json({"ok": False, "shutting_down": True}, status=503)
                 return
-            self.send_json({"ok": True, "port": PORT})
+            bound_port = self.server.server_address[1] if hasattr(self.server, "server_address") else PORT
+            self.send_json({"ok": True, "port": bound_port})
             return
 
         if path == "/api/lifecycle":
@@ -3329,19 +3529,24 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
         self.send_json({"error": "Not found"}, status=404)
 
     def do_DELETE(self) -> None:
+        if not self._check_request_origin():
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/custom-bank":
             qs = urllib.parse.parse_qs(parsed.query)
             model_id = (qs.get("model") or [""])[0].strip()
-            bank = load_custom_bank()
-            if model_id and model_id in bank["models"]:
-                del bank["models"][model_id]
-                save_custom_bank(bank)
+            with _CUSTOM_BANK_LOCK:
+                bank = load_custom_bank()
+                if model_id and model_id in bank["models"]:
+                    del bank["models"][model_id]
+                    save_custom_bank(bank)
             self.send_json({"ok": True, "bank": bank})
             return
         self.send_json({"error": "Not found"}, status=404)
 
     def do_POST(self) -> None:
+        if not self._check_request_origin():
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/shutdown":
             self.send_json({"ok": True, "message": "服务即将关闭"})
@@ -3354,14 +3559,16 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/client-leave":
             qs = urllib.parse.parse_qs(parsed.query)
             client_id = (qs.get("client_id") or [""])[0].strip()
-            content_len = int(self.headers.get("Content-Length") or 0)
-            if content_len > 0:
-                raw = self.rfile.read(content_len)
-                if not client_id:
-                    try:
-                        client_id = str((json.loads(raw.decode("utf-8")) or {}).get("client_id") or "").strip()
-                    except Exception:
-                        pass
+            raw = self._read_body_bytes(64 * 1024)
+            if raw is None:
+                return
+            if raw and not client_id:
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    if isinstance(payload, dict):
+                        client_id = str(payload.get("client_id") or "").strip()
+                except Exception:
+                    pass
             if client_id and hasattr(self.server, "unregister_client"):
                 self.server.unregister_client(client_id)
             self.send_response(HTTPStatus.NO_CONTENT)
@@ -3371,10 +3578,10 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/config/cc-switch-db":
-            content_len = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
+            body = self._read_json_body(1 * 1024 * 1024)
+            if body is None:
+                return
             try:
-                body = json.loads(raw.decode("utf-8")) if raw else {}
                 info = set_custom_cc_switch_db(str(body.get("path") or ""))
                 self.send_json(info)
             except ValueError as e:
@@ -3399,10 +3606,10 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/custom-bank":
-            content_len = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
+            body = self._read_json_body(16 * 1024 * 1024)
+            if body is None:
+                return
             try:
-                body = json.loads(raw.decode("utf-8")) if raw else {}
                 bank, enroll_stats = enroll_custom_bank_entry(body, return_stats=True)
                 self.send_json({"ok": True, "bank": bank, "stats": enroll_stats})
             except Exception as e:
@@ -3410,36 +3617,32 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/providers/sync-models":
-            content_len = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
-            try:
-                body = json.loads(raw.decode("utf-8")) if raw else {}
-            except Exception:
-                body = {}
+            body = self._read_json_body(1 * 1024 * 1024)
+            if body is None:
+                return
             try:
                 res = sync_app_provider_models(
                     app=str(body.get("app") or "codex"),
                     provider_id=str(body.get("provider_id") or "").strip(),
                     proxy_mode=str(body.get("proxy_mode") or "system"),
                     custom_proxy=str(body.get("proxy_url") or ""),
-                    timeout_s=float(body.get("timeout_s") or 12.0),
+                    timeout_s=_safe_timeout(body.get("timeout_s"), default=12.0, lo=1.0, hi=120.0),
                 )
                 self.send_json(res)
+            except ValueError as e:
+                self.send_json({"ok": False, "error": str(e)}, status=400)
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, status=500)
             return
 
         if parsed.path == "/api/modeltrace/sync":
-            content_len = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
-            try:
-                body = json.loads(raw.decode("utf-8")) if raw else {}
-            except Exception:
-                body = {}
+            body = self._read_json_body(1 * 1024 * 1024)
+            if body is None:
+                return
             try:
                 meta = sync_modeltrace_from_github(
-                    proxy_mode=body.get("proxy_mode") or "system",
-                    custom_proxy=body.get("proxy_url") or "",
+                    proxy_mode=str(body.get("proxy_mode") or "system"),
+                    custom_proxy=str(body.get("proxy_url") or ""),
                 )
                 self.send_json({"ok": True, "modeltrace_meta": meta})
             except Exception as e:
@@ -3450,21 +3653,21 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             self.send_json({"error": "Not found"}, status=404)
             return
 
-        content_len = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
-        try:
-            req_cfg = json.loads(raw.decode("utf-8"))
-        except Exception:
-            self.send_json({"error": "Invalid JSON body"}, status=400)
+        req_cfg = self._read_json_body(4 * 1024 * 1024)
+        if req_cfg is None:
             return
 
         provider_id = req_cfg.get("provider_id")
-        if not provider_id:
+        if not isinstance(provider_id, str) or not provider_id.strip():
             self.send_json({"error": "Missing provider_id"}, status=400)
             return
+        provider_id = provider_id.strip()
 
         try:
-            providers = load_providers(req_cfg.get("app", "codex"), include_secrets=True)
+            providers = load_providers(str(req_cfg.get("app") or "codex"), include_secrets=True)
+        except ValueError as e:
+            self.send_json({"error": str(e)}, status=400)
+            return
         except Exception as e:
             self.send_json({"error": str(e)}, status=500)
             return
@@ -3480,30 +3683,38 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
         self.end_headers()
 
         write_lock = threading.Lock()
+        client_disconnected = threading.Event()
 
         def emit(event_obj: dict[str, Any]) -> None:
             line = (json.dumps(event_obj, ensure_ascii=False) + "\n").encode("utf-8")
             with write_lock:
+                if client_disconnected.is_set():
+                    return
                 try:
                     self.wfile.write(line)
                     self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    pass
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    client_disconnected.set()
 
         try:
-            run_provider_benchmark(provider, req_cfg, emit)
+            run_provider_benchmark(provider, req_cfg, emit, cancel_event=client_disconnected)
         except Exception as e:
             emit({"type": "error", "error": f"内部异常: {type(e).__name__}: {e}"})
 
 
 def is_server_already_running() -> bool:
     try:
-        with urllib.request.urlopen(f"http://{HOST}:{PORT}/api/health", timeout=1.0) as r:
-            return r.status == 200
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://{HOST}:{PORT}/api/health", timeout=1.0) as r:
+            if r.status != 200:
+                return False
+            data = json.loads(r.read(4096).decode("utf-8", errors="replace"))
+            return isinstance(data, dict) and data.get("ok") is True
     except Exception:
         return False
 
@@ -3620,6 +3831,7 @@ class BenchmarkHTTPServer(ThreadingHTTPServer):
         should_stop = False
         with self._lifecycle_lock:
             self._startup_timer = None
+            self._startup_deadline = 0.0
             if not self.had_client and not self.active_clients and not self.shutdown_event.is_set():
                 should_stop = True
         if should_stop:
@@ -3769,6 +3981,10 @@ def main() -> None:
         except Exception:
             pass
         if log_file is not None:
+            if sys.stdout is log_file:
+                sys.stdout = None
+            if sys.stderr is log_file:
+                sys.stderr = None
             try:
                 log_file.flush()
                 log_file.close()

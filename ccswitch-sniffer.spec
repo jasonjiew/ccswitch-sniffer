@@ -19,9 +19,10 @@ import sysconfig
 from pathlib import Path
 ssl_dir = Path(sysconfig.get_path("stdlib"))
 pem = ssl_dir / "codex-rejected-cas.pem"
+ssl_py = ssl_dir / "ssl.py"
 if pem.is_file():
     a.datas.append((pem.name, str(pem), "DATA"))
-elif "codex-rejected-cas.pem" in (ssl_dir / "ssl.py").read_text(encoding="utf-8"):
+elif ssl_py.is_file() and "codex-rejected-cas.pem" in ssl_py.read_text(encoding="utf-8"):
     raise FileNotFoundError(pem)
 pyz = PYZ(a.pure)
 
@@ -35,7 +36,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,

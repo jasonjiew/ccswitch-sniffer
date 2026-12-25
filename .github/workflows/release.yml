@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install urllib3 pyinstaller
+          python -m pip install urllib3 pyinstaller
 
       - name: Run offline unit tests
         run: python -B -m unittest test_adapters -v
@@ -40,9 +40,10 @@ jobs:
       - name: Generate SHA256 checksum
         shell: pwsh
         run: |
-          $hash = (Get-FileHash -Algorithm SHA256 dist/ccswitch-sniffer.exe).Hash.ToLower()
-          "$hash  ccswitch-sniffer.exe" | Set-Content -Encoding utf8 dist/SHA256SUMS.txt
-          Get-Content dist/SHA256SUMS.txt
+          $hash = (Get-FileHash -Algorithm SHA256 -Path "dist/ccswitch-sniffer.exe" -ErrorAction Stop).Hash.ToLower()
+          $outPath = Join-Path (Get-Location).Path "dist/SHA256SUMS.txt"
+          [System.IO.File]::WriteAllText($outPath, "$hash  ccswitch-sniffer.exe`n", [System.Text.UTF8Encoding]::new($false))
+          Get-Content $outPath
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -50,6 +51,7 @@ jobs:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             dist/ccswitch-sniffer.exe
             dist/SHA256SUMS.txt
