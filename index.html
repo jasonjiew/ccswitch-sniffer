@@ -549,7 +549,7 @@
         <div>
           <div class="sc-title">🧬 ModelTrace 深度验真 <span class="pill purple">公开库</span> <span class="sc-state-badge" data-sc-badge="modeltrace">✓ 已选</span></div>
           <div class="sc-desc">用 <span id="mtCardModelCount"></span>公开基准模型 3 轮联合开集归因，揪出调包与跨家族换皮</div>
-          <div class="sc-meta">ModelTrace v6 · low 推理 · 3 轮 · 并发 1</div>
+          <div class="sc-meta">ModelTrace v6 · 默认不传推理 · 3 轮 · 并发 1</div>
         </div>
         <button class="btn sm sc-run-btn" data-preset="modeltrace">▶ 测</button>
       </div>
@@ -1110,13 +1110,29 @@
     const DEFAULT_PELICAN_PROMPT = ANIM_PELICAN_PROMPT;
     const PELICAN_PROMPT_KEY = "cc_benchmark_pelican_prompt_v2";
     const SVG_ALLOW_SCRIPT_KEY = "cc_benchmark_svg_allow_script";
+    const MT_OP_POINT_KEY = "cc_benchmark_mt_op_point";
 
     const PRESETS = {
       fast:         { probe_id: "speed_fast",       effort: "low", rounds: 1, concurrency: 1 },
       checkup:      { probe_id: "fingerprint_std",  effort: "low", rounds: 1, concurrency: 1 },
-      modeltrace:   { probe_id: "modeltrace_v6",    effort: "low", rounds: 3, concurrency: 1 },
+      modeltrace:   { probe_id: "modeltrace_v6",    effort: "off", rounds: 3, concurrency: 1 },
       pelican:      { probe_id: "pelican_svg",      effort: "low", rounds: 1, concurrency: 1 },
     };
+
+    function restoreMtOpPoint() {
+      const sel = $("selMtOpPoint");
+      try {
+        const saved = localStorage.getItem(MT_OP_POINT_KEY);
+        if (saved && ["relaxed", "default", "strict"].includes(saved)) {
+          state.mtOperatingPoint = saved;
+        }
+      } catch {}
+      if (sel) sel.value = state.mtOperatingPoint;
+    }
+
+    function saveMtOpPoint() {
+      try { localStorage.setItem(MT_OP_POINT_KEY, state.mtOperatingPoint); } catch {}
+    }
 
     const PRESET_LABELS = {
       fast: "⚡ 极速延迟测速",
@@ -1651,21 +1667,50 @@
       if (/(?:^|[-_./])(gpt|codex|o1|o3|o4)(?:$|[-_./])/.test(s)) return "gpt";
       return "";
     }
+    function stripModelTraceThinkTags(text) {
+      return String(text || "")
+        .replace(/<think\b[^>]*>[\s\S]*?<\/think\s*>/gi, "\n")
+        .replace(/<think\b[^>]*>[\s\S]*$/gi, "");
+    }
+    function stripModelTraceIntroRange(text) {
+      let s = String(text || "");
+      // Strip leading intro/range sentence ending in colon or newline (e.g. "Here are 318 integers from 1 to 355:\n...", "共325个 [1, 355]：\n...")
+      const introRe = /^\s*(?:[^\n:：]{0,180}?(?:\[\s*1\s*,\s*355\s*\]|(?:\b1\b\s*(?:to|[-~–—至到])\s*\b355\b))[^\n:：]{0,80}?[:：]|\s*(?:here\s+are|sure[!,.\s]|below\s+(?:is|are)|以下是|下面是|共\s*\d+\s*个)[^\n:：]{0,140}?[:：])\s*/i;
+      const m = s.match(introRe);
+      if (m) {
+        const after = s.slice(m[0].length);
+        // Only strip when substantial digits follow so we never wipe a bare header line with no payload
+        if ((after.match(/\d+/g) || []).length >= 5) {
+          s = after;
+        }
+      }
+      // Also drop a standalone first line containing [1, 355] or 1..355 range phrase before the numeric block
+      const lines = s.split(/\r?\n/);
+      if (lines.length >= 2) {
+        const first = lines[0];
+        const firstNums = (first.match(/\d+/g) || []).length;
+        const looksIntro = firstNums <= 4 && (/\[\s*1\s*,\s*355\s*\]|\b1\b\s*(?:to|[-~–—至到])\s*\b355\b/i.test(first) || /^(?:here\s+are|sure|below|以下是|下面是|共\s*\d+)/i.test(first.trim()));
+        if (looksIntro && (lines.slice(1).join("\n").match(/\d+/g) || []).length >= 5) {
+          s = lines.slice(1).join("\n");
+        }
+      }
+      return s;
+    }
     function sanitizeModelTraceTextForCore(text) {
-      const stripped = stripModelTraceListPrefixes(text);
-      // Replace out-of-range integers (0 or >= 356) with a letter marker so upstream parseNumbers splits the run instead of stitching non-adjacent values.
-      return stripped.replace(/(?<![A-Za-z])\d+(?![A-Za-z])/g, (tok) => {
-        const v = Number(tok);
-        return (v >= 1 && v <= 355) ? tok : " X ";
-      });
+      // Strip <think> blocks, leading range/intro text, and numbered list indices.
+      // Leave out-of-range integers intact so upstream parseNumbers skips them without splitting valid runs.
+      const noThink = stripModelTraceThinkTags(text);
+      const noIntro = stripModelTraceIntroRange(noThink);
+      return stripModelTraceListPrefixes(noIntro);
     }
     function stripModelTraceListPrefixes(text) {
-      const lines = String(text || "").split(/\r?\n/);
-      const re = /^(\s*)(\d{1,3})[\.\)、]\s+(?=\d)/;
+      const src = String(text || "");
+      const lines = src.split(/\r?\n/);
+      const lineRe = /^(\s*)(?:\*\*(\d{1,3})[\.\):：]\*\*\s+|\*\*(\d{1,3})\*\*[\.\):：]\s+|\*\*(\d{1,3})、\*\*\s*|\*\*(\d{1,3})\*\*、\s*|(\d{1,3})(?:[\.\):：]\s+|、\s*))(?=\d)/;
       const matched = [];
       for (let i = 0; i < lines.length; i++) {
-        const m = lines[i].match(re);
-        if (m) matched.push([i, Number(m[2])]);
+        const m = lines[i].match(lineRe);
+        if (m) matched.push([i, Number(m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6])]);
       }
       if (matched.length >= 3) {
         let seqHits = 0;
@@ -1673,11 +1718,24 @@
           if (matched[k][1] === matched[k - 1][1] + 1) seqHits++;
         }
         if (matched[0][1] <= 3 && seqHits >= Math.max(2, Math.floor((matched.length * 3) / 5))) {
-          for (const [idx] of matched) lines[idx] = lines[idx].replace(re, "$1");
+          for (const [idx] of matched) lines[idx] = lines[idx].replace(lineRe, "$1");
           return lines.join("\n");
         }
       }
-      return String(text || "");
+      // Also handle inline numbered lists such as "1. 42, 2. 108, 3. 255" or "**1.** 42, **2.** 108"
+      const inlineRe = /(^|[,;，；\s])(?:\*\*(\d{1,3})[\.\):：]\*\*\s+|\*\*(\d{1,3})\*\*[\.\):：]\s+|\*\*(\d{1,3})、\*\*\s*|\*\*(\d{1,3})\*\*、\s*|(\d{1,3})(?:[\.\):：]\s+|、\s*))(?=\d)/g;
+      const inlineHits = [...src.matchAll(inlineRe)];
+      if (inlineHits.length >= 3) {
+        const nums = inlineHits.map(m => Number(m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6]));
+        let seqHits = 0;
+        for (let k = 1; k < nums.length; k++) {
+          if (nums[k] === nums[k - 1] + 1) seqHits++;
+        }
+        if (nums[0] <= 3 && seqHits >= Math.max(2, Math.floor((nums.length * 3) / 5))) {
+          return src.replace(inlineRe, "$1");
+        }
+      }
+      return src;
     }
     function charNgrams(text, n = 2) {
       const clean = (text || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -1773,15 +1831,25 @@
       let metricLabel = "输出文本";
       if (r1.probe_id === "modeltrace_v6" && r2.probe_id === "modeltrace_v6") {
         if (!state.mtCore) {
-          return { incompatible: false, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "指纹核心未就绪" };
+          return { incompatible: false, isModelTrace: true, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "指纹核心未就绪" };
         }
         const n1 = state.mtCore.parseNumbers(sanitizeModelTraceTextForCore(r1.output_text || ""));
         const n2 = state.mtCore.parseNumbers(sanitizeModelTraceTextForCore(r2.output_text || ""));
         if (n1.length >= 80 && n2.length >= 80) {
           text = computeNumberJsSimilarity(n1, n2);
-          metricLabel = "数值分布 JS(参考)";
+          metricLabel = "1D边缘JS(非归因)";
+          // Do not combine protocol + 1D marginal JS into a verdict-like green % that can contradict ModelTrace attribution.
+          return {
+            incompatible: false,
+            isModelTrace: true,
+            proto: protoPct,
+            protoConfidence: pd.confidence,
+            text: Math.round(text * 100),
+            combined: null,
+            metricLabel,
+          };
         } else {
-          return { incompatible: false, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "数字样本不足(<80)" };
+          return { incompatible: false, isModelTrace: true, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "数字样本不足(<80)" };
         }
       } else {
         text = computeTextSimilarity(r1.output_text, r2.output_text);
@@ -1887,8 +1955,15 @@
     async function enrollProviderToCustomBank(providerId) {
       const r = state.results[providerId];
       if (!r || !r.ok || r.probe_id !== "modeltrace_v6") { showToast("请先完成该厂商的 ModelTrace 探针测试。", "warn"); return; }
-      const rounds = (state.roundHistory[providerId] || []).filter(x => x && x.ok && x.probe_id === "modeltrace_v6");
-      const outputs = rounds.length ? rounds.map(x => x.output_text || "") : [r.output_text || ""];
+      const rawRounds = (state.roundHistory[providerId] || []).filter(x => x && x.ok && x.probe_id === "modeltrace_v6");
+      const candidates = rawRounds.length ? rawRounds : [r];
+      const validRounds = candidates.filter(x => x.mt_valid !== false && x.truncated !== true && x.fingerprint?.truncated !== true);
+      if (!validRounds.length) {
+        showToast("当前没有可用于录入的有效轮次（结果被截断或标记无效），请重测后再录入。", "warn", 4000);
+        return;
+      }
+      const outputs = validRounds.map(x => x.output_text || "");
+      const expected_counts = validRounds.map(x => Number(x.expected_count || 0));
       const modelId = r.returned_model || r.requested_model;
       try {
         const res = await fetch(`${API_BASE}/api/custom-bank`, {
@@ -1901,6 +1976,7 @@
             protocol_hash: r.fingerprint?.protocol_hash || "",
             id_style: r.fingerprint?.id_style || "",
             outputs,
+            expected_counts,
             merge: true,
           }),
         });
@@ -1930,15 +2006,31 @@
       }
     }
 
+    function isModelInBank(modelId, bankModels) {
+      const claimed = stripModelVendorPrefix(modelId);
+      if (!claimed) return false;
+      return (bankModels || []).some(m => isSameModelOrDatedAlias(claimed, m?.id || ""));
+    }
+
     async function loadModelTraceEngine(forceReload = false) {
       try {
         const bust = forceReload ? `?t=${Date.now()}` : "";
-        if (!state.mtCore || forceReload) {
-          state.mtCore = await import(`${API_BASE}/modeltrace/fingerprint-core.js${bust}`);
+        const shouldLoadCore = !state.mtCore || forceReload;
+        const [nextCore, res] = await Promise.all([
+          shouldLoadCore ? import(`${API_BASE}/modeltrace/fingerprint-core.js${bust}`) : Promise.resolve(state.mtCore),
+          fetch(`${API_BASE}/modeltrace/unified_bank.json${bust}`),
+        ]);
+        if (!res.ok) throw new Error(`bank HTTP ${res.status}`);
+        const nextBank = await res.json();
+        if (!nextCore || typeof nextCore.parseNumbers !== "function" || typeof nextCore.analyzeGlobalOutputs !== "function") {
+          throw new Error("fingerprint-core.js 导出接口不完整");
         }
-        const res = await fetch(`${API_BASE}/modeltrace/unified_bank.json${bust}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        state.mtBank = await res.json();
+        if (!nextBank || !Array.isArray(nextBank.models) || !nextBank.v6_portable) {
+          throw new Error("unified_bank.json 结构无效");
+        }
+        // Commit core and bank atomically only after both fetch and validation succeed.
+        state.mtCore = nextCore;
+        state.mtBank = nextBank;
         const models = state.mtBank.models || [];
         const builtDate = (state.mtBank.built_at || "").slice(0, 10);
         const customCnt = Object.keys(state.customBank?.models || {}).length;
@@ -1953,10 +2045,15 @@
         renderModelTraceBankChips();
         recomputeAllModelTrace();
         renderAll();
+        return true;
       } catch (err) {
-        $("mtBadge").className = "pill amber";
-        $("mtBadge").textContent = "ModelTrace 未就绪";
-        $("mtBadge").title = err?.message || "加载 ModelTrace 引擎失败";
+        if (!state.mtCore || !state.mtBank) {
+          $("mtBadge").className = "pill amber";
+          $("mtBadge").textContent = "ModelTrace 未就绪";
+        }
+        $("mtBadge").title = `加载 ModelTrace 失败: ${err?.message || err}`;
+        if (forceReload) throw err;
+        return false;
       }
     }
 
@@ -1971,21 +2068,79 @@
         + claude.map(m => `<span class="pill amber">${esc(m.id)}</span>`).join("");
     }
 
+    function formatModelTraceRejectVerdict(analysis, inBank) {
+      const pct = Math.round((analysis.probability || 0) * 100);
+      const uPct = Math.round((analysis.unknown_probability || 0) * 100);
+      const reason = analysis.reject_reason || "";
+      if (!inBank) {
+        if (reason === "outside_library_or_incompatible") {
+          return { verdict: "out_of_bank", verdictLabel: `🆕 库外新模型 (pU ${uPct}% · 近 ${analysis.prediction_name})`, verdictClass: "purple" };
+        }
+        if (reason === "insufficient_margin_over_rival") {
+          return { verdict: "uncertain", verdictLabel: `⚠ 库外/难区分 (近 ${analysis.prediction_name} ${pct}% · 优势不足 · pU ${uPct}%)`, verdictClass: "amber" };
+        }
+        return { verdict: "uncertain", verdictLabel: `⚠ 库外/置信不足 (最高 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`, verdictClass: "amber" };
+      }
+      if (reason === "outside_library_or_incompatible") {
+        return { verdict: "uncertain", verdictLabel: `⚠ 疑似库外/异常 (近 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`, verdictClass: "amber" };
+      }
+      return { verdict: "uncertain", verdictLabel: `⚠ 待复测 (最高 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`, verdictClass: "amber" };
+    }
+
     function evaluateModelTraceForProvider(providerId) {
       if (!state.mtCore || !state.mtBank) return null;
       const latest = state.results[providerId];
       if (!latest || !latest.ok || latest.probe_id !== "modeltrace_v6") return null;
       const mtRounds = (state.roundHistory[providerId] || []).filter(r => r && r.ok && r.probe_id === "modeltrace_v6");
       const sourceRounds = mtRounds.length ? mtRounds : [latest];
-      const items = sourceRounds.map(r => {
+      const attemptedRounds = Math.max(sourceRounds.length, Number(latest.attempted_rounds || 0));
+      const plannedRounds = Math.max(attemptedRounds, Number(latest.total_rounds || 0));
+      const failedRounds = Math.max(0, Number(latest.failed_rounds ?? (attemptedRounds - sourceRounds.length)));
+      const isInterim = Boolean(state.liveState[providerId]?.status === "running" && attemptedRounds < plannedRounds);
+
+      const items = [];
+      const invalidReasons = [];
+      let invalidRounds = 0;
+      let droppedRounds = 0;
+      for (const r of sourceRounds) {
+        if (r.mt_valid === false || r.truncated === true || r.fingerprint?.truncated === true) {
+          invalidRounds += 1;
+          invalidReasons.push(r.mt_invalid_reason || "输出截断或标记无效");
+          continue;
+        }
         const cleaned = sanitizeModelTraceTextForCore(r.output_text || "");
         const expected = Number(r.expected_count || 0);
         const minCount = expected ? Math.max(80, Math.ceil(expected * 0.55)) : 80;
         const parsedCount = state.mtCore.parseNumbers(cleaned).length;
-        return { text: cleaned, expected_count: expected || undefined, minCount, parsedCount };
-      });
-      const usable = items.filter(it => it.parsedCount >= it.minCount);
-      if (!usable.length) return null;
+        if (parsedCount < minCount) {
+          droppedRounds += 1;
+          invalidReasons.push(`有效数字不足 (${parsedCount}/${minCount})`);
+          continue;
+        }
+        items.push({ text: cleaned, expected_count: expected || undefined, minCount, parsedCount });
+      }
+      const usable = items;
+      if (!usable.length) {
+        const why = invalidReasons[0] || "无有效数字轮次";
+        return {
+          error: true,
+          probe_id: latest.probe_id,
+          error_message: why,
+          used_outputs: 0,
+          total_valid_numbers: 0,
+          dropped_rounds: droppedRounds,
+          invalid_rounds: invalidRounds,
+          invalid_reasons: invalidReasons,
+          failed_rounds: failedRounds,
+          planned_rounds: plannedRounds,
+          is_interim: isInterim,
+          results: [],
+          family_probabilities: [],
+          verdict: "invalid",
+          verdict_label: `⚠ 无有效归因轮次 (${why})`,
+          verdict_class: "amber",
+        };
+      }
 
       try {
         const analysis = state.mtCore.analyzeGlobalOutputs(
@@ -1993,23 +2148,22 @@
           state.mtBank,
           { operating_point: state.mtOperatingPoint }
         );
-        const inBankIds = new Set((state.mtBank.models || []).map(m => stripModelVendorPrefix(m.id)));
         const claimedRaw = (latest?.requested_model || "").toLowerCase().trim();
         const claimed = stripModelVendorPrefix(claimedRaw);
         const returnedRaw = (latest?.returned_model || "").toLowerCase().trim();
         const returned = stripModelVendorPrefix(returnedRaw);
-        const inBank = inBankIds.has(claimed);
+        const inBank = isModelInBank(claimed, state.mtBank.models);
         const pct = Math.round((analysis.probability || 0) * 100);
-        const uPct = Math.round((analysis.unknown_probability || 0) * 100);
         const usableNumbers = usable.reduce((a, b) => a + b.parsedCount, 0);
-        const droppedRounds = items.length - usable.length;
         let returnedModelConflict = false;
 
         let verdict = "uncertain", verdictLabel = "", verdictClass = "amber";
         if (analysis.decision === "accept" && analysis.accepted_model) {
           const acc = stripModelVendorPrefix(analysis.accepted_model);
           const claimedFamily = detectModelFamily(claimed);
-          const accFamily = (analysis.results?.[0]?.family || "").toLowerCase();
+          const accEntry = (state.mtBank.models || []).find(m => m.id === analysis.accepted_model)
+            || (analysis.results || []).find(m => m.model === analysis.accepted_model);
+          const accFamily = (accEntry?.family || "").toLowerCase();
           if (returned && !isSameModelOrDatedAlias(returned, acc)) {
             returnedModelConflict = true;
           }
@@ -2029,11 +2183,14 @@
             verdict = "mismatch"; verdictLabel = `🚨 疑似调包→${analysis.accepted_model_name} (${pct}%)`; verdictClass = "red";
           }
         } else {
-          if (!inBank) {
-            verdict = "out_of_bank"; verdictLabel = `🆕 库外新模型 (pU ${uPct}% · 近 ${analysis.prediction_name})`; verdictClass = "purple";
-          } else {
-            verdict = "uncertain"; verdictLabel = `⚠ 待复测 (最高 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`; verdictClass = "amber";
-          }
+          const rv = formatModelTraceRejectVerdict(analysis, inBank);
+          verdict = rv.verdict;
+          verdictLabel = rv.verdictLabel;
+          verdictClass = rv.verdictClass;
+        }
+        if (isInterim) {
+          verdictLabel = `分析中 ${usable.length}/${plannedRounds}轮 · ${verdictLabel}`;
+          verdictClass = "accent";
         }
         // Also compare against local custom official bank (informational only; JS depends strongly on sample size)
         let customMatch = null;
@@ -2066,9 +2223,15 @@
 
         return {
           ...analysis,
+          error: false,
           probe_id: latest.probe_id,
           total_valid_numbers: usableNumbers,
           dropped_rounds: droppedRounds,
+          invalid_rounds: invalidRounds,
+          invalid_reasons: invalidReasons,
+          failed_rounds: failedRounds,
+          planned_rounds: plannedRounds,
+          is_interim: isInterim,
           claimed_model: latest?.requested_model || "",
           returned_model: latest?.returned_model || "",
           returned_model_conflict: returnedModelConflict,
@@ -2076,8 +2239,25 @@
           custom_match: customMatch,
           verdict, verdict_label: verdictLabel, verdict_class: verdictClass,
         };
-      } catch {
-        return null;
+      } catch (err) {
+        return {
+          error: true,
+          probe_id: latest.probe_id,
+          error_message: err?.message || String(err),
+          used_outputs: usable.length,
+          total_valid_numbers: usable.reduce((a, b) => a + b.parsedCount, 0),
+          dropped_rounds: droppedRounds,
+          invalid_rounds: invalidRounds,
+          invalid_reasons: invalidReasons,
+          failed_rounds: failedRounds,
+          planned_rounds: plannedRounds,
+          is_interim: isInterim,
+          results: [],
+          family_probabilities: [],
+          verdict: "error",
+          verdict_label: `⚠ 归因异常: ${(err?.message || "未知错误").slice(0, 48)}`,
+          verdict_class: "red",
+        };
       }
     }
 
@@ -2243,7 +2423,7 @@
       const plannedTotal = Math.max(rounds.length, Number(intendedRounds || 0));
       latest.total_rounds = plannedTotal;
       latest.attempted_rounds = rounds.length;
-      latest.failed_rounds = plannedTotal - oks.length;
+      latest.failed_rounds = rounds.length - oks.length;
       latest.rounds_count = oks.length;
 
       // Track cross-round consistency so a clean last round never masks earlier drift, fake streaming, truncation, or check failures.
@@ -2426,7 +2606,7 @@
       }, 120);
     }
 
-    async function testSingleRound(provider, roundIdx, totalRounds, runToken = null) {
+    async function testSingleRound(provider, roundIdx, totalRounds, runToken = null, mtBatchSeed = "") {
       const controller = new AbortController();
       state.abortControllers.push(controller);
       const pid = provider.id;
@@ -2460,6 +2640,11 @@
         proxy_url: $("inpCustomProxy").value.trim(),
         timeout_s: Number($("selTimeout").value || 90),
       };
+      if (probeId === "modeltrace_v6") {
+        body.instructions = "";
+        body.mt_round_index = Math.max(0, roundIdx - 1);
+        body.mt_batch_seed = mtBatchSeed || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      }
 
       try {
         const res = await fetch(`${API_BASE}/api/test/stream`, {
@@ -2603,11 +2788,12 @@
       }
       const runToken = Symbol(providerId);
       state.providerRunTokens[providerId] = runToken;
+      const mtBatchSeed = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${providerId}`;
       const collected = [];
       for (let r = 1; r <= rounds; r++) {
         if (isPartOfBatch && (!state.running || (batchRunId !== null && state.batchRunId !== batchRunId))) break;
         if (state.providerRunTokens[providerId] !== runToken) return;
-        const res = await testSingleRound(provider, r, rounds, runToken);
+        const res = await testSingleRound(provider, r, rounds, runToken, mtBatchSeed);
         if (state.providerRunTokens[providerId] !== runToken) return;
         if (res.aborted) {
           state.liveState[providerId] = { status: "idle" };
@@ -2632,6 +2818,10 @@
         return;
       }
       state.liveState[providerId] = { status: state.results[providerId]?.ok ? "done" : "error" };
+      // Re-evaluate after status leaves "running" so final round verdict drops the interim prefix
+      const finalMt = evaluateModelTraceForProvider(providerId);
+      if (finalMt) state.mtResults[providerId] = finalMt;
+      else delete state.mtResults[providerId];
       if (!isPartOfBatch) saveStateToStorage(false);
       if (state.drawerProviderId === providerId) openDrawer(providerId);
       scheduleRenderStreams(true);
@@ -2814,7 +3004,7 @@
 
         const strongHashes = new Set(oks.filter(r => r.fingerprint?.hash_confidence !== "low").map(r => r.fingerprint?.protocol_hash).filter(Boolean));
         const weakCnt = oks.filter(r => r.fingerprint?.hash_confidence === "low").length;
-        const activeMts = oks.map(r => getActiveMtResult(r.provider_id)).filter(Boolean);
+        const activeMts = oks.map(r => getActiveMtResult(r.provider_id)).filter(x => x && !x.error && !x.is_interim);
         const suspect = activeMts.filter(x => x.verdict === "mismatch").length;
         const drift = oks.filter(r => r.model_match === "mismatch").length;
         const unknownModelCnt = oks.filter(r => r.model_match === "unknown").length;
@@ -3055,7 +3245,7 @@
           const truncTag = (r.fingerprint?.truncated || r.round_summary?.has_truncated) ? ` <span class="pill amber" style="font-size:10px;padding:0 4px;" title="输出触发截断或未完成（finish_reason=${esc(r.fingerprint?.finish_reason || r.fingerprint?.response_status || "incomplete")}）">截断</span>` : "";
           const spreadTip = m.spread ? ` · 波动 ${fmtMs(m.spread.total_ms.min)}~${fmtMs(m.spread.total_ms.max)} (CV ${m.spread.total_ms.cv_pct}%)` : "";
           totalHtml = `
-            <div class="mono" style="font-weight:700;" title="总耗时 ${fmtMs(m.total_ms)}${spreadTip}">${fmtMs(m.total_ms)}${r.total_rounds > 1 ? ` <span class="pill ${r.failed_rounds ? "amber" : ""}">${r.failed_rounds ? `${r.rounds_count}/${r.total_rounds}轮` : `${r.rounds_count}轮`}</span>` : ""}${truncTag}${retryTag}</div>
+            <div class="mono" style="font-weight:700;" title="总耗时 ${fmtMs(m.total_ms)}${spreadTip}">${fmtMs(m.total_ms)}${r.total_rounds > 1 ? ` <span class="pill ${(r.failed_rounds || r.rounds_count < r.total_rounds) ? "amber" : ""}">${(r.failed_rounds || r.rounds_count < r.total_rounds) ? `${r.rounds_count}/${r.total_rounds}轮` : `${r.rounds_count}轮`}</span>` : ""}${truncTag}${retryTag}</div>
             <div class="wf-track" title="首字 ${fmtMs(m.ttft_ms)} + 思考 ${fmtMs(thinkMs)} + 正文生成 ${fmtMs(visGenMs)}">
               <div class="wf-ttft" style="width:${w1.toFixed(1)}%"></div>
               ${w2 > 0.3 ? `<div class="wf-think" style="width:${w2.toFixed(1)}%"></div>` : ""}
@@ -3107,17 +3297,19 @@
               : `<span class="pill ${svgMeta.tier_class} svg-jump-pill" data-svg-pid="${esc(p.id)}" onclick="event.stopPropagation()">🐦 ${esc(svgMeta.tier)}</span>`;
           } else if (mt) {
             primaryBadge = `<span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>`;
-            if (mt.custom_match) {
+            if (!mt.error && mt.custom_match) {
               const cm = mt.custom_match;
               const cmLabel = cm.exact_name
-                ? `参考JS ${cm.js_pct}%${cm.low_sample ? "·少" : ""}`
-                : `异名参考 ${cm.model_id} JS ${cm.js_pct}%`;
-              primaryBadge += ` <span class="pill ${cm.exact_name ? "" : "amber"}" title="对比本地自建库 ${esc(cm.model_id)}（${cm.sample_rounds}轮/${cm.total_numbers}数 vs 当前${cm.usable_numbers}数）。注意：JS 相似度高度依赖样本量，仅作参考，不可用固定阈值判真伪。">${esc(cmLabel)}</span>`;
+                ? `边缘JS ${cm.js_pct}%${cm.low_sample ? "·少" : ""}`
+                : `异名边缘JS ${cm.model_id} ${cm.js_pct}%`;
+              primaryBadge += ` <span class="pill ${cm.exact_name ? "" : "amber"}" title="对比本地自建库 ${esc(cm.model_id)} 的 1D 边缘分布 JS（自建${cm.sample_rounds}轮/${cm.total_numbers}数 vs 当前${cm.usable_numbers}有效数）。注意：JS 随样本量波动明显，仅作参考，不可替代 ModelTrace 归因。">${esc(cmLabel)}</span>`;
             }
           } else if (sim?.isBase) {
             primaryBadge = `<span class="pill accent">★ 官方/参考基准</span>`;
           } else if (sim?.incompatible) {
             primaryBadge = `<span class="pill" title="当前厂商与基准使用的探针不同，无法直接比较相似度">探针不同 · 不可比</span>`;
+          } else if (sim?.isModelTrace) {
+            primaryBadge = `<span class="pill" title="ModelTrace 探针下仅展示协议元数据相似度（${sim.proto}%）${sim.text != null ? `与 1D 边缘 JS（${sim.text}%）` : ""}，不作为真伪结论">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""} (无归因)</span>`;
           } else if (sim && sim.combined !== null) {
             const weakSim = sim.protoConfidence === "low";
             primaryBadge = `<span class="pill ${weakSim ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}" title="协议 ${sim.proto}% (${weakSim ? "弱置信·缺少关键元数据" : sim.protoConfidence}) · ${sim.metricLabel} ${sim.text}%">与基准相似 ${sim.combined}%${weakSim ? "·弱" : ""}</span>`;
@@ -3208,19 +3400,29 @@
         sel.addEventListener("change", () => {
           const pid = sel.dataset.pid;
           const p = state.providers.find(x => x.id === pid);
+          const prevModel = p ? getModelForProvider(p) : "";
           if (sel.value === "__manual__") {
-            const name = prompt("输入该供应商支持的模型 ID", getModelForProvider(p))?.trim();
+            const name = prompt("输入该供应商支持的模型 ID", prevModel)?.trim();
             if (name) {
               if (p && name === p.default_model) delete state.modelOverrides[pid];
               else state.modelOverrides[pid] = name;
+              if (name !== prevModel && clearResultsForProviders([pid]) > 0) {
+                showToast(`已切换 ${p?.name || pid} 模型，已清空旧结果`, "info", 2400);
+              }
             }
             saveStateToStorage(false);
-            renderTable();
+            renderAll();
             return;
           }
-          if (p && sel.value === p.default_model) delete state.modelOverrides[pid];
-          else state.modelOverrides[pid] = sel.value;
+          const nextModel = sel.value;
+          if (p && nextModel === p.default_model) delete state.modelOverrides[pid];
+          else state.modelOverrides[pid] = nextModel;
+          const cleared = nextModel !== prevModel ? clearResultsForProviders([pid]) : 0;
           saveStateToStorage(false);
+          if (cleared > 0) {
+            showToast(`已切换 ${p?.name || pid} 模型，已清空旧结果`, "info", 2400);
+            renderAll();
+          }
         });
       });
 
@@ -3242,7 +3444,22 @@
       });
     }
 
-    // ===================== Pelican SVG Gallery & Lightbox =====================
+    function clearResultsForProviders(providerIds) {
+      let cleared = 0;
+      for (const pid of providerIds) {
+        if (state.liveState[pid]?.status === "running") continue;
+        const had = Boolean(state.results[pid] || state.roundHistory[pid] || state.mtResults[pid]);
+        delete state.results[pid];
+        delete state.roundHistory[pid];
+        delete state.mtResults[pid];
+        if (state.liveState[pid] && state.liveState[pid].status !== "queued") {
+          delete state.liveState[pid];
+        }
+        if (state.drawerProviderId === pid) closeDrawer();
+        if (had) cleared += 1;
+      }
+      return cleared;
+    }
     function getSvgEntries() {
       const items = [];
       const isPelicanRunning = isPelicanProbe($("selProbe")?.value);
@@ -3585,22 +3802,48 @@
       } else {
         mtBox.innerHTML = `<div class="cluster-grid">` + mtEntries.map(([pid, mt]) => {
           const prov = state.providers.find(x => x.id === pid);
+          const skipParts = [];
+          if (mt.invalid_rounds) skipParts.push(`无效/截断${mt.invalid_rounds}轮`);
+          if (mt.dropped_rounds) skipParts.push(`数字不足剔除${mt.dropped_rounds}轮`);
+          if (mt.failed_rounds) skipParts.push(`请求失败${mt.failed_rounds}轮`);
+          const roundBadgeTip = skipParts.length ? skipParts.join(" · ") : "全部轮次均参与归因";
+          const roundBadgeTxt = mt.error
+            ? `0/${mt.planned_rounds || 1}轮有效${skipParts.length ? ` (${skipParts.join("·")})` : ""}`
+            : `${mt.used_outputs}轮 · ${mt.total_valid_numbers}有效数${skipParts.length ? ` (${skipParts.join("·")})` : ""}`;
+          if (mt.error) {
+            return `<div class="cluster-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+                <strong>${esc(prov?.name || pid)}</strong>
+                <span class="pill amber" title="${esc(roundBadgeTip)}">${esc(roundBadgeTxt)}</span>
+              </div>
+              <div style="margin-bottom:7px;"><span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span></div>
+              <div class="mono" style="font-size:11px;color:var(--text-dim);">${esc(mt.error_message || "")}${(mt.invalid_reasons || []).length ? ` · ${esc(mt.invalid_reasons.join("；"))}` : ""}</div>
+            </div>`;
+          }
           const top4 = (mt.results || []).slice(0, 4);
           const gptPct = Math.round(((mt.family_probabilities || []).find(f => f.family === "gpt")?.probability || 0) * 100);
           const claudePct = Math.round(((mt.family_probabilities || []).find(f => f.family === "claude")?.probability || 0) * 100);
           const uPct = Math.round((mt.unknown_probability || 0) * 100);
+          const thrTxt = mt.thresholds
+            ? `阈值档: ${mt.operating_point} (τ=${mt.thresholds.tau_abs}, rival≥${mt.thresholds.dom_rival}x, Top1/pU≥${mt.thresholds.dom_u}x)`
+            : "";
           const cmNote = mt.custom_match
-            ? `<div class="mono" style="font-size:10.5px;color:var(--text-muted);margin-bottom:6px;">本地库(${esc(mt.custom_match.model_id)} · ${mt.custom_match.sample_rounds}轮/${mt.custom_match.total_numbers}数): JS ${mt.custom_match.js_pct}%${mt.custom_match.exact_name ? "" : "（异名参考）"}${mt.custom_match.low_sample ? " · 样本偏少" : ""} · 仅供参考</div>`
+            ? `<div class="mono" style="font-size:10.5px;color:var(--text-muted);margin-bottom:5px;">本地自建库(${esc(mt.custom_match.model_id)} · ${mt.custom_match.sample_rounds}轮/${mt.custom_match.total_numbers}数 vs 当前${mt.custom_match.usable_numbers}数): 1D边缘JS ${mt.custom_match.js_pct}%${mt.custom_match.exact_name ? "" : "（异名参考）"}${mt.custom_match.low_sample ? " · 样本偏少" : ""} · 仅供参考</div>`
+            : "";
+          const rejectNote = mt.reject_reason_zh
+            ? `<div class="mono" style="font-size:10.5px;color:var(--amber);margin-bottom:5px;">拒绝原因: ${esc(mt.reject_reason_zh)}</div>`
             : "";
           return `<div class="cluster-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
               <strong>${esc(prov?.name || pid)}</strong>
-              <span class="pill" title="${mt.dropped_rounds ? `另有 ${mt.dropped_rounds} 轮因数字不足被剔除，未计入有效数` : "全部轮次均参与归因"}">${mt.used_outputs}轮 · ${mt.total_valid_numbers}有效数${mt.dropped_rounds ? ` (剔${mt.dropped_rounds}轮)` : ""}</span>
+              <span class="pill" title="${esc(roundBadgeTip)}">${esc(roundBadgeTxt)}</span>
             </div>
             <div style="margin-bottom:7px;"><span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span></div>
-            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:5px;">
+            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:4px;">
               声称: <b style="color:var(--text);">${esc(mt.claimed_model)}</b>${mt.returned_model ? ` · 实返: <b>${esc(mt.returned_model)}</b>` : ""} · GPT <b>${gptPct}%</b> / Claude <b>${claudePct}%</b> / pU <b>${uPct}%</b>
             </div>
+            ${thrTxt ? `<div class="mono" style="font-size:10.5px;color:var(--text-muted);margin-bottom:5px;">${esc(thrTxt)}</div>` : ""}
+            ${rejectNote}
             ${cmNote}
             ${top4.map(c => {
               const p = (c.probability || 0) * 100;
@@ -3674,7 +3917,15 @@
               html += `<td><div class="matrix-cell" style="background:var(--bg-input);color:var(--text-muted);">100%</div></td>`;
             } else {
               const sim = computeOverallSimilarity(row, col);
-              if (!sim || sim.combined === null) {
+              if (sim?.isModelTrace) {
+                const rowMt = getActiveMtResult(row.provider_id);
+                const colMt = getActiveMtResult(col.provider_id);
+                const hasMismatch = rowMt?.verdict === "mismatch" || colMt?.verdict === "mismatch";
+                const bg = hasMismatch ? "rgba(239,68,68,0.16)" : "rgba(100,116,139,0.14)";
+                const fg = hasMismatch ? "var(--red)" : "var(--text-dim)";
+                const tip = `协议 ${sim.proto}%` + (sim.text != null ? ` · 1D边缘JS ${sim.text}%` : "") + `（仅供参考，非真伪结论，以 ModelTrace 归因为准）`;
+                html += `<td><div class="matrix-cell" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" style="background:${bg};color:${fg};" title="${esc(tip)}">协议${sim.proto}%${hasMismatch ? "⚠" : ""}</div></td>`;
+              } else if (!sim || sim.combined === null) {
                 html += `<td><div class="matrix-cell" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" style="background:var(--bg-input);color:var(--text-muted);" title="协议 ${sim?.proto ?? "-"}% · ${esc(sim?.metricLabel || "不可比")}">N/A</div></td>`;
               } else {
                 const pct = sim.combined;
@@ -3704,11 +3955,16 @@
       const a = state.results[state.diffA], b = state.results[state.diffB];
       if (!a?.ok || !b?.ok) { $("diffScoreBadges").innerHTML = ""; return; }
       const sim = computeOverallSimilarity(a, b);
-      $("diffScoreBadges").innerHTML = sim.combined === null
-        ? `<span class="pill amber">${esc(sim.metricLabel)}</span><span class="pill accent">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`
-        : `<span class="pill ${sim.protoConfidence === "low" ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}">综合 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>
+      const mtA = getActiveMtResult(state.diffA), mtB = getActiveMtResult(state.diffB);
+      const mtWarn = (mtA?.verdict === "mismatch" || mtB?.verdict === "mismatch")
+        ? `<span class="pill red">⚠ 含 ModelTrace 调包/异常告警</span>` : "";
+      $("diffScoreBadges").innerHTML = sim.isModelTrace
+        ? `${mtWarn}<span class="pill accent">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}</span><span class="pill">${esc(sim.metricLabel)}${sim.text != null ? ` ${sim.text}%` : ""}</span>`
+        : (sim.combined === null
+          ? `<span class="pill amber">${esc(sim.metricLabel)}</span><span class="pill accent">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`
+          : `<span class="pill ${sim.protoConfidence === "low" ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}">综合 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>
            <span class="pill accent">协议 ${sim.proto}%</span>
-           <span class="pill purple">${sim.metricLabel} ${sim.text}%</span>`;
+           <span class="pill purple">${sim.metricLabel} ${sim.text}%</span>`);
 
       const fa = a.fingerprint, fb = b.fingerprint, ma = a.metrics, mb = b.metrics;
       const rows = [
@@ -3791,7 +4047,8 @@
       if (!r) return;
       state.drawerProviderId = providerId;
       $("drawerTitle").textContent = `${r.provider_name || providerId} · 诊断详情`;
-      const canEnroll = Boolean(r.ok && getActiveMtResult(providerId));
+      const drawerMt = getActiveMtResult(providerId);
+      const canEnroll = Boolean(r.ok && drawerMt && !drawerMt.error && !drawerMt.is_interim);
       $("btnDrawerEnroll").style.display = canEnroll ? "inline-flex" : "none";
       if (!r.ok) {
         const extraDiag = [];
@@ -3826,19 +4083,26 @@
           <div style="font-size:12px;font-weight:700;margin-bottom:5px;">HTTP 响应头</div>
           <div class="code-pane">${esc(JSON.stringify(r.headers || {}, null, 2))}</div>`;
       } else {
-        const m = r.metrics, fp = r.fingerprint, mt = getActiveMtResult(providerId);
-        const mtHtml = mt ? `
+        const m = r.metrics, fp = r.fingerprint, mt = drawerMt;
+        const mtHtml = mt ? (mt.error ? `
           <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-              <strong style="font-size:12.5px;">🎯 ModelTrace 归因 (${mt.used_outputs}轮·${mt.total_valid_numbers}数)</strong>
+              <strong style="font-size:12.5px;">🎯 ModelTrace 归因异常 / 无有效轮次</strong>
               <span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>
             </div>
-            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:6px;">pU=${(mt.unknown_probability*100).toFixed(1)}% ${mt.reject_reason_zh ? "· " + esc(mt.reject_reason_zh) : ""}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-dim);">${esc(mt.error_message || "")}${(mt.invalid_reasons || []).length ? ` · ${esc(mt.invalid_reasons.join("；"))}` : ""}</div>
+          </div>` : `
+          <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+              <strong style="font-size:12.5px;">🎯 ModelTrace 归因 (${mt.used_outputs}轮·${mt.total_valid_numbers}数${(mt.invalid_rounds || mt.dropped_rounds || mt.failed_rounds) ? ` · 剔/败 ${(mt.invalid_rounds || 0) + (mt.dropped_rounds || 0) + (mt.failed_rounds || 0)}轮` : ""})</strong>
+              <span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>
+            </div>
+            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:6px;">pU=${(mt.unknown_probability*100).toFixed(1)}%${mt.thresholds ? ` · ${esc(mt.operating_point)}(τ=${mt.thresholds.tau_abs}, rival≥${mt.thresholds.dom_rival}x, Top1/pU≥${mt.thresholds.dom_u}x)` : ""}${mt.reject_reason_zh ? " · " + esc(mt.reject_reason_zh) : ""}</div>
             ${(mt.results || []).slice(0, 5).map(c => {
               const p = (c.probability || 0) * 100;
               return `<div class="mt-bar-row"><div class="mono">${esc(c.display_name)}</div><div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${Math.max(2,p)}%"></div></div><div class="mono" style="text-align:right;">${p.toFixed(1)}%</div></div>`;
             }).join("")}
-          </div>` : "";
+          </div>`) : "";
         const checks = (fp.probe_checks || []).map(c => `<span class="pill ${c.passed ? "green" : "red"}">${c.passed ? "✓" : "✕"} ${esc(c.name)}${c.detail ? ` (${esc(c.detail)})` : ""}</span>`).join(" ");
         const drawerSvg = extractSanitizedSvg(r.output_text || "");
         const drawerSvgMeta = getSvgMeta(r);
@@ -4161,7 +4425,17 @@
     $("svgModalBackdrop").addEventListener("click", (e) => { if (e.target === $("svgModalBackdrop")) closeSvgModal(); });
 
     $("btnToggleAdv").addEventListener("click", () => $("advPanel").classList.toggle("open"));
-    ["selProbe", "selEffort", "selRounds", "selConcurrency"].forEach(id => $(id).addEventListener("change", updateConfigSummary));
+    ["selProbe", "selRounds", "selConcurrency"].forEach(id => $(id).addEventListener("change", updateConfigSummary));
+    $("selEffort").addEventListener("change", () => {
+      updateConfigSummary();
+      const affected = state.providers.filter(p => p.wire_api === "responses" && state.results[p.id]).map(p => p.id);
+      const cleared = clearResultsForProviders(affected);
+      if (cleared > 0) {
+        saveStateToStorage(false);
+        showToast(`已切换推理强度，已清空 ${cleared} 家旧结果`, "info", 2400);
+        renderAll();
+      }
+    });
     $("selProxy").addEventListener("change", () => {
       $("customProxyField").style.display = $("selProxy").value === "custom" ? "block" : "none";
       saveNetConfig();
@@ -4171,16 +4445,28 @@
 
     $("selBatchModel").addEventListener("change", (e) => {
       const v = e.target.value;
+      const changedIds = [];
       if (v === "__reset__") {
-        state.modelOverrides = {};
-        showToast("已全部恢复各自默认模型", "info", 2200);
+        state.providers.forEach(p => {
+          const prev = getModelForProvider(p);
+          delete state.modelOverrides[p.id];
+          if (getModelForProvider(p) !== prev) changedIds.push(p.id);
+        });
+        const cleared = clearResultsForProviders(changedIds);
+        showToast(cleared ? `已恢复各自默认模型，并清空 ${cleared} 家旧结果` : "已全部恢复各自默认模型", "info", 2400);
       } else if (v !== "__keep__") {
-        state.providers.forEach(p => { state.modelOverrides[p.id] = v; });
-        showToast(`已将全部厂商模型统一为 ${v}`, "info", 2200);
+        state.providers.forEach(p => {
+          const prev = getModelForProvider(p);
+          if (v === p.default_model) delete state.modelOverrides[p.id];
+          else state.modelOverrides[p.id] = v;
+          if (v !== prev) changedIds.push(p.id);
+        });
+        const cleared = clearResultsForProviders(changedIds);
+        showToast(cleared ? `已将全部厂商模型统一为 ${v}，并清空 ${cleared} 家旧结果` : `已将全部厂商模型统一为 ${v}`, "info", 2400);
       }
       e.target.value = "__keep__";
       saveStateToStorage(false);
-      renderTable();
+      renderAll();
     });
 
     $("selHistory").addEventListener("change", (e) => {
@@ -4302,7 +4588,7 @@
     $("btnDrawerEnroll").addEventListener("click", () => {
       if (state.drawerProviderId) enrollProviderToCustomBank(state.drawerProviderId);
     });
-    $("selMtOpPoint").addEventListener("change", (e) => { state.mtOperatingPoint = e.target.value; recomputeAllModelTrace(); renderAll(); });
+    $("selMtOpPoint").addEventListener("change", (e) => { state.mtOperatingPoint = e.target.value; saveMtOpPoint(); recomputeAllModelTrace(); renderAll(); });
     $("selDiffA").addEventListener("change", (e) => { state.diffA = e.target.value; renderDiffInspector(); });
     $("selDiffB").addEventListener("change", (e) => { state.diffB = e.target.value; renderDiffInspector(); });
 
@@ -4397,6 +4683,7 @@
     restorePelicanPrompt();
     syncPelicanPresetChips();
     restoreSvgAllowScript();
+    restoreMtOpPoint();
     restoreStateFromStorage();
     loadProviders();
     loadCustomBank();

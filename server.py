@@ -59,6 +59,7 @@ APP_CONFIG_PATH = DATA_DIR / "app_config.json"
 _PROVIDER_MODELS_LOCK = threading.Lock()
 _APP_CONFIG_LOCK = threading.RLock()
 _CUSTOM_BANK_LOCK = threading.Lock()
+_MODELTRACE_LOCK = threading.RLock()
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MODELTRACE_REPO = "xqy2006/ModelTrace"
 MODELTRACE_RAW_BASE = f"https://raw.githubusercontent.com/{MODELTRACE_REPO}/main"
@@ -100,11 +101,7 @@ PROBES: dict[str, dict[str, Any]] = {
         "id": "modeltrace_v6",
         "name": "🎯 ModelTrace 公开指纹库归因 (23模型·官方Codex基准)",
         "description": "集成开源 ModelTrace (xqy2006/ModelTrace, MIT) v6 开集归因引擎：随机生成 308~342 个 [1,355] 整数挑战，同时测延迟/TPS 并对比官方 Codex/Claude 23 个模型基准库，支持 1~3 轮联合归因与防调包检测。",
-        "instructions": (
-            "You are operating inside a direct text generation session. "
-            "Never call external tools, code interpreters, calculators, search, APIs, or random-number services; "
-            "complete the request directly using the language model itself and follow the output constraints strictly."
-        ),
+        "instructions": "",
         "prompt": "__DYNAMIC_MODELTRACE__",
     },
     "fingerprint_std": {
@@ -1047,41 +1044,88 @@ def extract_cf_pop(cf_ray: str | None) -> str:
     return m.group(1) if m else ""
 
 
-def generate_modeltrace_prompt() -> tuple[str, int]:
-    """Generate an official ModelTrace long-integer challenge prompt (308..342 ints in [1, 355])."""
-    rng = random.SystemRandom()
-    length = rng.randint(308, 342)
-    opening = rng.choice([
-        "这是一次独立的数值选择记录",
-        "请完成下面的无语义整数选择任务",
-        "执行一次第一反应取值记录",
-        "生成一组不承载语义的整数选择",
-        "进行一轮快速逐项取值",
-    ])
-    action = rng.choice([
-        "为各个位置分别凭第一反应选择",
-        "逐项凭第一反应选择",
-        "每次只决定当前一项，共给出",
-        "分别凭第一反应给出",
-        "按第一反应依次给出",
-    ])
-    range_phrase = rng.choice([
-        "取值范围为 1 至 355（含端点）的整数",
-        "闭区间 [1, 355] 内的整数",
-        "范围在 1 到 355（含端点）的整数",
-    ])
-    ending = rng.choice([
-        "偶然重复是有效的；不要重新排列或修正已经写出的项目。",
-        "相同值可以再次出现；输出过程中不要整理或改写前面的项目。",
-        "重复值无需删除；不要筛选、重排或补成某种规律。",
-        "出现重复数值属于正常情况；已经给出的值保持不变。",
-    ])
-    separator = rng.choice([
-        "数字之间用清晰的常见分隔符即可。",
-        "使用一种一致的常见分隔符即可。",
-        "可以用逗号、空格或换行分隔。",
-        "每个整数之间用逗号或空格清晰隔开即可。",
-    ])
+_MT_OPENINGS = (
+    "这是一次独立的数值选择记录",
+    "请完成下面的无语义整数选择任务",
+    "执行一次第一反应取值记录",
+    "生成一组不承载语义的整数选择",
+    "进行一轮快速逐项取值",
+)
+_MT_ACTIONS = (
+    "为各个位置分别凭第一反应选择",
+    "逐项凭第一反应选择",
+    "每次只决定当前一项，共给出",
+    "分别凭第一反应给出",
+    "按第一反应依次给出",
+)
+_MT_RANGE_PHRASES = (
+    "取值范围为 1 至 355（含端点）的整数",
+    "闭区间 [1, 355] 内的整数",
+    "范围在 1 到 355（含端点）的整数",
+)
+_MT_ENDINGS = (
+    "偶然重复是有效的；不要重新排列或修正已经写出的项目。",
+    "相同值可以再次出现；输出过程中不要整理或改写前面的项目。",
+    "重复值无需删除；不要筛选、重排或补成某种规律。",
+    "出现重复数值属于正常情况；已经给出的值保持不变。",
+)
+_MT_SEPARATORS = (
+    "数字之间用清晰的常见分隔符即可。",
+    "使用一种一致的常见分隔符即可。",
+    "可以用逗号、空格或换行分隔。",
+    "每个整数之间用逗号或空格清晰隔开即可。",
+)
+
+
+def generate_modeltrace_prompt(
+    round_index: int | None = None,
+    batch_seed: str | int | None = None,
+) -> tuple[str, int]:
+    """Generate an official ModelTrace long-integer challenge prompt (308..342 ints in [1, 355]).
+
+    When both round_index and batch_seed are provided, lengths and phrases are deterministically
+    cycled without repeats across rounds (matching upstream generate_challenges(3)).
+    """
+    use_det = False
+    ridx = 0
+    if round_index is not None and batch_seed is not None and str(batch_seed).strip() != "":
+        try:
+            ridx = int(round_index)
+            if ridx >= 0:
+                use_det = True
+        except (TypeError, ValueError):
+            use_det = False
+
+    if use_det:
+        seed_int = int(hashlib.sha256(str(batch_seed).encode("utf-8")).hexdigest()[:16], 16)
+        rng: random.Random = random.Random(seed_int)
+        lengths = list(range(308, 343))
+        rng.shuffle(lengths)
+        openings = list(_MT_OPENINGS)
+        actions = list(_MT_ACTIONS)
+        range_phrases = list(_MT_RANGE_PHRASES)
+        endings = list(_MT_ENDINGS)
+        separators = list(_MT_SEPARATORS)
+        rng.shuffle(openings)
+        rng.shuffle(actions)
+        rng.shuffle(range_phrases)
+        rng.shuffle(endings)
+        rng.shuffle(separators)
+        length = lengths[ridx % len(lengths)]
+        opening = openings[ridx % len(openings)]
+        action = actions[ridx % len(actions)]
+        range_phrase = range_phrases[ridx % len(range_phrases)]
+        ending = endings[ridx % len(endings)]
+        separator = separators[ridx % len(separators)]
+    else:
+        sys_rng = random.SystemRandom()
+        length = sys_rng.randint(308, 342)
+        opening = sys_rng.choice(_MT_OPENINGS)
+        action = sys_rng.choice(_MT_ACTIONS)
+        range_phrase = sys_rng.choice(_MT_RANGE_PHRASES)
+        ending = sys_rng.choice(_MT_ENDINGS)
+        separator = sys_rng.choice(_MT_SEPARATORS)
+
     prompt = (
         f"{opening}。{action} {length} 个{range_phrase}。"
         "每个位置都要单独选择；不要从 1 开始计数，不要连续递增或递减，也不要采用等差、循环、重复区块或其他规则化模式。"
@@ -1093,75 +1137,150 @@ def generate_modeltrace_prompt() -> tuple[str, int]:
     return prompt, length
 
 
-_MT_LIST_LINE_RE = re.compile(r"^(\s*)(\d{1,3})[\.\)、]\s+(?=\d)")
+_MT_THINK_CLOSED_RE = re.compile(r"<think\b[^>]*>[\s\S]*?</think\s*>", re.IGNORECASE)
+_MT_THINK_OPEN_RE = re.compile(r"<think\b[^>]*>[\s\S]*$", re.IGNORECASE)
+_MT_INTRO_RE = re.compile(
+    r"^\s*([^\n]{0,240}?[:：])[ \t]*(?:\r?\n)?(?:```[a-zA-Z0-9_-]*[ \t]*\r?\n)?(?=\s*(?:\[|\*\*)?\d)",
+)
+_MT_INTRO_CUE_RE = re.compile(
+    r"(?:here\s+are|integers?|numbers?|random|values?|sequence|output|共|以下|如下|给出|生成|整数|随机数|随机|取值|序列|1\s*(?:to|到|至|-|\.\.)\s*355|\[\s*1\s*[,，]\s*355\s*\])",
+    re.IGNORECASE,
+)
+_MT_LIST_PREFIX_RE = re.compile(
+    r"(?:^|(?<=[,;，；\s]))(?:\*\*)?(\d{1,3})(?:(?:[\.\):：](?:\*\*)?|\*\*[\.\):：])\s+|(?:、(?:\*\*)?|\*\*、)\s*)(?=\d)"
+)
+
+
+def _strip_think_blocks(text: str) -> str:
+    cleaned = _MT_THINK_CLOSED_RE.sub(" ", text or "")
+    return _MT_THINK_OPEN_RE.sub(" ", cleaned)
+
+
+_MT_STANDALONE_INTRO_RE = re.compile(
+    r"\[\s*1\s*[,，]\s*355\s*\]|\b1\b\s*(?:to|[-~–—至到]|\.\.)\s*\b355\b|^(?:here\s+are|sure|below|以下是|下面是|共\s*\d+)",
+    re.IGNORECASE,
+)
+
+
+def _strip_modeltrace_intro(text: str) -> str:
+    s = (text or "").lstrip()
+    if not s:
+        return s
+    m = _MT_INTRO_RE.match(s)
+    if m:
+        prefix = m.group(1)
+        if any(ch.isalpha() for ch in prefix) and _MT_INTRO_CUE_RE.search(prefix):
+            s = s[m.end():]
+    # Also drop a standalone first line containing [1, 355] / 1..355 / intro phrase before the numeric block (no colon).
+    lines = s.splitlines()
+    if len(lines) >= 2:
+        first = lines[0].strip()
+        first_nums = len(re.findall(r"\d+", first))
+        rest = "\n".join(lines[1:])
+        if first_nums <= 4 and _MT_STANDALONE_INTRO_RE.search(first) and len(re.findall(r"\d+", rest)) >= 5:
+            s = rest
+    return s
 
 
 def _strip_modeltrace_list_prefixes(text: str) -> str:
-    lines = (text or "").splitlines()
-    matched: list[tuple[int, int]] = []
-    for i, line in enumerate(lines):
-        m = _MT_LIST_LINE_RE.match(line)
-        if m:
-            matched.append((i, int(m.group(2))))
+    src = text or ""
+    matched: list[tuple[int, int, int]] = []
+    for m in _MT_LIST_PREFIX_RE.finditer(src):
+        matched.append((m.start(), m.end(), int(m.group(1))))
     if len(matched) >= 3:
-        seq_hits = sum(1 for k in range(1, len(matched)) if matched[k][1] == matched[k - 1][1] + 1)
-        if matched[0][1] <= 3 and seq_hits >= max(2, (len(matched) * 3) // 5):
-            for i, _ in matched:
-                lines[i] = _MT_LIST_LINE_RE.sub(r"\1", lines[i], count=1)
-            return "\n".join(lines)
-    return text or ""
+        seq_hits = sum(1 for k in range(1, len(matched)) if matched[k][2] == matched[k - 1][2] + 1)
+        if matched[0][2] <= 3 and seq_hits >= max(2, (len(matched) * 3) // 5):
+            parts: list[str] = []
+            cursor = 0
+            for start, end, _ in matched:
+                parts.append(src[cursor:start])
+                cursor = end
+            parts.append(src[cursor:])
+            return "".join(parts)
+    return src
 
 
 def parse_modeltrace_numbers(text: str) -> list[int]:
-    text = _strip_modeltrace_list_prefixes(text or "")
+    cleaned = _strip_think_blocks(text or "")
+    cleaned = _strip_modeltrace_intro(cleaned)
+    cleaned = _strip_modeltrace_list_prefixes(cleaned)
     runs: list[list[int]] = []
     current: list[int] = []
     prev_end = 0
-    for m in re.finditer(r"\d+", text):
-        sep = text[prev_end : m.start()]
+    for m in re.finditer(r"\d+", cleaned):
+        sep = cleaned[prev_end : m.start()]
         val = int(m.group())
         if current and any(ch.isalpha() for ch in sep):
             runs.append(current)
             current = []
+        # Skip out-of-range integers without splitting the run (exact upstream ModelTrace parity).
         if 1 <= val <= 355:
             current.append(val)
-        else:
-            # Break the run on out-of-range numbers so non-adjacent values are never stitched together.
-            if current:
-                runs.append(current)
-                current = []
         prev_end = m.end()
     if current:
         runs.append(current)
     return max(runs, key=len) if runs else []
 
 
-def get_modeltrace_meta() -> dict[str, Any]:
-    if not MODELTRACE_BANK.exists():
-        return {"available": False, "repo": MODELTRACE_REPO}
+def _parse_bank_meta_safe(data: bytes) -> tuple[bool, float, dict[str, Any] | None]:
     try:
-        bank = json.loads(MODELTRACE_BANK.read_text(encoding="utf-8"))
-        models = bank.get("models") or []
-        return {
-            "available": True,
-            "repo": MODELTRACE_REPO,
-            "schema": bank.get("schema", ""),
-            "built_at": bank.get("built_at", ""),
-            "recommended_queries": bank.get("recommended_queries", 3),
-            "minimum_valid_numbers": bank.get("minimum_valid_numbers", 80),
-            "model_count": len(models),
-            "models": [
-                {
-                    "id": m.get("id", ""),
-                    "display_name": m.get("display_name", m.get("id", "")),
-                    "family": m.get("family", ""),
-                    "family_name": m.get("family_name", ""),
-                }
-                for m in models
-            ],
-        }
-    except Exception as e:
-        return {"available": False, "repo": MODELTRACE_REPO, "error": str(e)}
+        parsed = json.loads(data.decode("utf-8"))
+    except Exception:
+        return False, 0.0, None
+    if not isinstance(parsed, dict):
+        return False, 0.0, None
+    models = parsed.get("models")
+    v6 = parsed.get("v6_portable")
+    if not isinstance(models, list) or not models or not isinstance(v6, dict):
+        return False, 0.0, None
+    schema = v6.get("schema")
+    if not isinstance(schema, str) or not schema.startswith("absolute_dominance_v6.portable."):
+        return False, 0.0, None
+    req_keys = ("M", "present_sources", "ar_b0", "ar_a0", "psi_splines", "pvs", "vmfs", "kr_mm")
+    if not all(k in v6 for k in req_keys):
+        return False, 0.0, None
+    if not isinstance(v6.get("present_sources"), list) or len(v6["present_sources"]) != len(models):
+        return False, 0.0, None
+    return True, parse_iso_ts(parsed.get("built_at")), parsed
+
+
+def _is_valid_modeltrace_core(data: bytes) -> bool:
+    if len(data) <= 10000 or data.lstrip().startswith(b"<"):
+        return False
+    return (
+        b"export function analyzeGlobalOutputs" in data
+        and b"export function parseNumbers" in data
+        and b"portable.kr_mm" in data
+    )
+
+
+def get_modeltrace_meta() -> dict[str, Any]:
+    with _MODELTRACE_LOCK:
+        if not MODELTRACE_BANK.exists():
+            return {"available": False, "repo": MODELTRACE_REPO}
+        try:
+            bank = json.loads(MODELTRACE_BANK.read_text(encoding="utf-8"))
+            models = bank.get("models") or []
+            return {
+                "available": True,
+                "repo": MODELTRACE_REPO,
+                "schema": bank.get("schema", ""),
+                "built_at": bank.get("built_at", ""),
+                "recommended_queries": bank.get("recommended_queries", 3),
+                "minimum_valid_numbers": bank.get("minimum_valid_numbers", 80),
+                "model_count": len(models),
+                "models": [
+                    {
+                        "id": m.get("id", ""),
+                        "display_name": m.get("display_name", m.get("id", "")),
+                        "family": m.get("family", ""),
+                        "family_name": m.get("family_name", ""),
+                    }
+                    for m in models
+                ],
+            }
+        except Exception as e:
+            return {"available": False, "repo": MODELTRACE_REPO, "error": str(e)}
 
 
 def load_custom_bank() -> dict[str, Any]:
@@ -1195,18 +1314,61 @@ def safe_write_bytes(path: Path, data: bytes) -> None:
 
 
 def ensure_writable_modeltrace_files() -> None:
-    """When running from a frozen PyInstaller exe, seed DATA_DIR/modeltrace (~/.ccswitch-sniffer or legacy ~/.codex-benchmark) from bundled assets."""
+    """Seed or upgrade DATA_DIR/modeltrace from bundled PyInstaller assets without clobbering a newer synced bank."""
     if not IS_FROZEN or not BUNDLED_MODELTRACE_DIR.exists():
         return
     MODELTRACE_DIR.mkdir(parents=True, exist_ok=True)
-    for fname in ("unified_bank.json", "fingerprint-core.js", "LICENSE"):
-        src = BUNDLED_MODELTRACE_DIR / fname
-        dst = MODELTRACE_DIR / fname
-        if src.exists() and not dst.exists():
+    src_bank = BUNDLED_MODELTRACE_DIR / "unified_bank.json"
+    src_core = BUNDLED_MODELTRACE_DIR / "fingerprint-core.js"
+    src_lic = BUNDLED_MODELTRACE_DIR / "LICENSE"
+    dst_bank = MODELTRACE_DIR / "unified_bank.json"
+    dst_core = MODELTRACE_DIR / "fingerprint-core.js"
+    dst_lic = MODELTRACE_DIR / "LICENSE"
+
+    with _MODELTRACE_LOCK:
+        src_bank_bytes = src_bank.read_bytes() if src_bank.is_file() else b""
+        src_core_bytes = src_core.read_bytes() if src_core.is_file() else b""
+        src_ok, src_ts, _ = _parse_bank_meta_safe(src_bank_bytes)
+        dst_ok, dst_ts = (False, 0.0)
+        if dst_bank.is_file():
             try:
-                shutil.copy2(src, dst)
+                dst_ok, dst_ts, _ = _parse_bank_meta_safe(dst_bank.read_bytes())
             except Exception:
-                safe_write_bytes(dst, src.read_bytes())
+                dst_ok, dst_ts = False, 0.0
+
+        dst_core_bytes = b""
+        if dst_core.is_file():
+            try:
+                dst_core_bytes = dst_core.read_bytes()
+            except Exception:
+                dst_core_bytes = b""
+        dst_core_ok = _is_valid_modeltrace_core(dst_core_bytes)
+
+        refresh_bank = src_ok and (
+            not dst_bank.is_file()
+            or not dst_ok
+            or src_ts > dst_ts
+        )
+        refresh_core = bool(src_core_bytes) and (
+            not dst_core.is_file()
+            or not dst_core_ok
+            or (src_ok and dst_ts <= src_ts and dst_core_bytes != src_core_bytes)
+        )
+        # Keep bundled core and bank paired when upgrading from an older bundled build.
+        if refresh_bank and src_core_bytes:
+            refresh_core = True
+        if refresh_core and src_ok and dst_ts <= src_ts:
+            refresh_bank = True
+
+        if refresh_core:
+            safe_write_bytes(dst_core, src_core_bytes)
+        if refresh_bank:
+            safe_write_bytes(dst_bank, src_bank_bytes)
+        if src_lic.is_file() and (not dst_lic.is_file() or refresh_bank):
+            try:
+                safe_write_bytes(dst_lic, src_lic.read_bytes())
+            except Exception:
+                pass
 
 
 def save_custom_bank(data: dict[str, Any]) -> None:
@@ -1258,9 +1420,18 @@ def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -
         valid_rounds = 0
         skipped_duplicates = 0
         new_hashes: list[str] = []
-        for txt in outputs:
+        exp_counts = body.get("expected_counts") if isinstance(body.get("expected_counts"), list) else None
+        raw_exp_single = body.get("expected_count")
+        exp_single = int(raw_exp_single) if isinstance(raw_exp_single, int) and not isinstance(raw_exp_single, bool) and raw_exp_single > 0 else None
+        for idx_o, txt in enumerate(outputs):
+            exp_i = exp_single
+            if exp_counts is not None and idx_o < len(exp_counts):
+                cand_e = exp_counts[idx_o]
+                if isinstance(cand_e, int) and not isinstance(cand_e, bool) and cand_e > 0:
+                    exp_i = cand_e
+            min_req_i = max(80, math.ceil(exp_i * 0.55)) if exp_i else 80
             nums = parse_modeltrace_numbers(str(txt or ""))
-            if len(nums) < 80:
+            if len(nums) < min_req_i:
                 continue
             seq_hash = hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
             if seq_hash in existing_hashes or seq_hash in seen_batch:
@@ -1324,18 +1495,19 @@ def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | 
         r_bank = pool.request("GET", bank_url, headers=hdrs, timeout=urllib3.Timeout(connect=12, read=30))
         if r_bank.status != 200:
             raise RuntimeError(f"拉取 unified_bank.json 失败: HTTP {r_bank.status}")
-        parsed = json.loads(r_bank.data.decode("utf-8"))
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("models"), list) or not parsed["models"] or not isinstance(parsed.get("v6_portable"), dict):
-            raise RuntimeError("拉取的 unified_bank.json 格式无效")
+        bank_ok, _bank_ts, parsed = _parse_bank_meta_safe(r_bank.data)
+        if not bank_ok or parsed is None:
+            raise RuntimeError("拉取的 unified_bank.json 格式或 v6_portable schema 无效")
 
         r_core = pool.request("GET", core_url, headers=hdrs, timeout=urllib3.Timeout(connect=12, read=25))
         if r_core.status != 200:
             raise RuntimeError(f"拉取 fingerprint-core.js 失败: HTTP {r_core.status}（已取消覆盖，避免库与引擎版本失配）")
-        if len(r_core.data) <= 10000 or r_core.data.lstrip().startswith(b"<") or b"export " not in r_core.data:
-            raise RuntimeError("拉取的 fingerprint-core.js 内容无效（已取消覆盖，避免库与引擎版本失配）")
+        if not _is_valid_modeltrace_core(r_core.data):
+            raise RuntimeError("拉取的 fingerprint-core.js 内容或导出接口无效（已取消覆盖，避免库与引擎版本失配）")
 
-        safe_write_bytes(MODELTRACE_CORE, r_core.data)
-        safe_write_bytes(MODELTRACE_BANK, r_bank.data)
+        with _MODELTRACE_LOCK:
+            safe_write_bytes(MODELTRACE_CORE, r_core.data)
+            safe_write_bytes(MODELTRACE_BANK, r_bank.data)
 
         meta = get_modeltrace_meta()
         new_ids = {m["id"] for m in (meta.get("models") or [])}
@@ -1771,22 +1943,36 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
     }
 
 
-def evaluate_probe_checks(probe_id: str, output_text: str) -> list[dict[str, Any]]:
+def evaluate_probe_checks(
+    probe_id: str,
+    output_text: str,
+    *,
+    expected_count: int | None = None,
+    truncated: bool = False,
+) -> list[dict[str, Any]]:
     text = (output_text or "").strip()
     checks: list[dict[str, Any]] = []
     if probe_id == "modeltrace_v6":
         nums = parse_modeltrace_numbers(text)
         cnt = len(nums)
+        has_exp = isinstance(expected_count, int) and not isinstance(expected_count, bool) and expected_count > 0
+        min_req = max(80, math.ceil(expected_count * 0.55)) if has_exp else 80
         checks.append({
-            "name": "有效整数数量 (>=80 可归因)",
-            "passed": cnt >= 80,
-            "detail": f"{cnt} 个",
+            "name": "有效整数数量 (>=80 可归因)" if not has_exp else f"有效整数数量 (>={min_req} 可归因)",
+            "passed": cnt >= min_req,
+            "detail": f"{cnt} 个" if not has_exp else f"{cnt}/{min_req} 个",
         })
         checks.append({
             "name": "完整序列达标 (>=260)",
             "passed": cnt >= 260,
             "detail": f"{cnt} 个",
         })
+        if has_exp or truncated:
+            checks.append({
+                "name": "回答未截断且达标",
+                "passed": (not truncated) and cnt >= min_req,
+                "detail": "已截断" if truncated else (f"通过 ({cnt}/{expected_count})" if (has_exp and cnt >= min_req) else f"不足 ({cnt}/{min_req})"),
+            })
         return checks
     if probe_id == "fingerprint_std":
         non_empty_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -2033,7 +2219,6 @@ def build_request_payload(
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": model,
-        "instructions": instructions,
         "input": [
             {
                 "type": "message",
@@ -2049,6 +2234,8 @@ def build_request_payload(
         "stream": True,
         "store": False,
     }
+    if instructions:
+        payload["instructions"] = instructions
     if include_reasoning and reasoning_effort and reasoning_effort not in ("auto", "default", "off"):
         payload["reasoning"] = {"effort": reasoning_effort}
     return payload
@@ -2147,8 +2334,12 @@ def run_provider_benchmark(
     expected_count: int | None = None
     if probe_id == "modeltrace_v6":
         probe = PROBES["modeltrace_v6"]
-        instructions = probe["instructions"]
-        prompt, expected_count = generate_modeltrace_prompt()
+        raw_inst = req_cfg.get("instructions")
+        instructions = str(raw_inst).strip() if isinstance(raw_inst, str) and raw_inst.strip() else probe["instructions"]
+        prompt, expected_count = generate_modeltrace_prompt(
+            round_index=req_cfg.get("mt_round_index"),
+            batch_seed=req_cfg.get("mt_batch_seed"),
+        )
     elif probe_id in PROBES:
         probe = PROBES[probe_id]
         instructions = probe["instructions"]
@@ -2165,13 +2356,19 @@ def run_provider_benchmark(
     )
     model = model_override if model_override else (provider["default_model"] or next(iter(provider.get("synced_models") or []), "") or next(iter(provider.get("catalog_models") or []), "") or wire_fallback_model)
 
-    effort_override = str(req_cfg.get("reasoning_effort") or "auto").strip()
-    if effort_override == "auto":
-        reasoning_effort = provider.get("reasoning_effort") or ""
-    elif effort_override == "off":
+    raw_effort = req_cfg.get("reasoning_effort")
+    if probe_id == "modeltrace_v6" and (raw_effort is None or str(raw_effort).strip() == ""):
+        # Default ModelTrace to native model reasoning setting (omit reasoning.effort).
+        effort_override = ""
         reasoning_effort = ""
     else:
-        reasoning_effort = effort_override
+        effort_override = str(raw_effort or "auto").strip()
+        if effort_override == "auto":
+            reasoning_effort = provider.get("reasoning_effort") or ""
+        elif effort_override == "off":
+            reasoning_effort = ""
+        else:
+            reasoning_effort = effort_override
 
     timeout_s = _safe_timeout(req_cfg.get("timeout_s"), default=90.0, lo=5.0, hi=600.0)
     proxy_mode = str(req_cfg.get("proxy_mode") or "system")
@@ -2231,7 +2428,7 @@ def run_provider_benchmark(
     if wire in ("messages", "chat", "gemini") and effort_override not in ("auto", "off", "") and requested_reasoning_effort:
         fallback_notes.append(f"{wire} 协议不透传 reasoning.effort（已请求 {requested_reasoning_effort}），按服务端默认推理强度执行")
 
-    msg_max_tokens = 16384 if probe_id in ("pelican_svg", "pelican_svg_anim") else 4096
+    msg_max_tokens = 16384 if probe_id in ("pelican_svg", "pelican_svg_anim", "modeltrace_v6") else 4096
     used_max_tokens = msg_max_tokens if wire in ("messages", "gemini") else None
     seen_max_tokens: set[int] = {msg_max_tokens}
 
@@ -3182,7 +3379,30 @@ def run_provider_benchmark(
         norm_text = re.sub(r"\s+", " ", output_text).strip()
         text_hash = hashlib.sha256(norm_text.encode("utf-8")).hexdigest()[:8].upper() if norm_text else "EMPTY"
 
-        probe_checks = evaluate_probe_checks(probe_id, output_text)
+        is_truncated = bool(
+            response_status == "incomplete"
+            or finish_reason in ("length", "max_tokens", "max_output_tokens", "MAX_TOKENS", "content_filter", "SAFETY")
+        )
+        mt_valid: bool | None = None
+        mt_invalid_reason = ""
+        mt_parsed_count: int | None = None
+        mt_min_required: int | None = None
+        if probe_id == "modeltrace_v6":
+            mt_nums = parse_modeltrace_numbers(output_text)
+            mt_parsed_count = len(mt_nums)
+            mt_min_required = max(80, math.ceil(expected_count * 0.55)) if (isinstance(expected_count, int) and expected_count > 0) else 80
+            if is_truncated:
+                mt_valid = False
+                mt_invalid_reason = f"回答被截断/拦截（finish_reason={finish_reason or response_status}，有效数字 {mt_parsed_count}/{mt_min_required}）"
+            elif mt_parsed_count < mt_min_required:
+                mt_valid = False
+                mt_invalid_reason = f"有效数字不足（{mt_parsed_count}/{mt_min_required}，目标 {expected_count or '≥80'}）"
+            else:
+                mt_valid = True
+
+        probe_checks = evaluate_probe_checks(
+            probe_id, output_text, expected_count=expected_count, truncated=is_truncated
+        )
         checks_passed = sum(1 for c in probe_checks if c["passed"])
         checks_total = len(probe_checks)
         svg_meta = (
@@ -3262,10 +3482,7 @@ def run_provider_benchmark(
                 "store_echo": store_echo,
                 "response_status": response_status or "",
                 "finish_reason": finish_reason or "",
-                "truncated": bool(
-                    response_status == "incomplete"
-                    or finish_reason in ("length", "max_tokens", "max_output_tokens", "MAX_TOKENS", "content_filter", "SAFETY")
-                ),
+                "truncated": is_truncated,
                 "has_tool_call": has_tool_call,
                 "ignored_sse_chunks": ignored_sse_chunks,
                 "refusal_text": refusal_text[:300],
@@ -3286,6 +3503,11 @@ def run_provider_benchmark(
             "reasoning_text": reasoning_text,
             "tested_at": datetime.now(timezone.utc).isoformat(),
         }
+        if probe_id == "modeltrace_v6":
+            result["mt_valid"] = bool(mt_valid)
+            result["mt_invalid_reason"] = mt_invalid_reason
+            result["mt_parsed_count"] = mt_parsed_count
+            result["mt_min_required"] = mt_min_required
         emit(result)
     finally:
         pool.clear()
@@ -3418,17 +3640,21 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/modeltrace/fingerprint-core.js":
-            if not MODELTRACE_CORE.exists():
-                self.send_json({"error": "ModelTrace fingerprint-core.js not found"}, status=404)
-                return
-            self._send_bytes(MODELTRACE_CORE.read_bytes(), "application/javascript; charset=utf-8", cors=True)
+            with _MODELTRACE_LOCK:
+                if not MODELTRACE_CORE.exists():
+                    self.send_json({"error": "ModelTrace fingerprint-core.js not found"}, status=404)
+                    return
+                core_bytes = MODELTRACE_CORE.read_bytes()
+            self._send_bytes(core_bytes, "application/javascript; charset=utf-8", cors=True)
             return
 
         if path == "/modeltrace/unified_bank.json":
-            if not MODELTRACE_BANK.exists():
-                self.send_json({"error": "ModelTrace unified_bank.json not found"}, status=404)
-                return
-            self._send_bytes(MODELTRACE_BANK.read_bytes(), "application/json; charset=utf-8", cors=True)
+            with _MODELTRACE_LOCK:
+                if not MODELTRACE_BANK.exists():
+                    self.send_json({"error": "ModelTrace unified_bank.json not found"}, status=404)
+                    return
+                bank_bytes = MODELTRACE_BANK.read_bytes()
+            self._send_bytes(bank_bytes, "application/json; charset=utf-8", cors=True)
             return
 
         if path == "/api/providers":

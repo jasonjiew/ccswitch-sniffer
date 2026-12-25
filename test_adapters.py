@@ -1085,9 +1085,9 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertAlmostEqual(server._percentile_linear([10.0] * 18 + [1000.0, 1000.0], 0.95), 1000.0, places=1)
         self.assertAlmostEqual(server._percentile_linear([10.0] * 10 + [1000.0], 0.95), 505.0, places=1)
 
-        # 4. parse_modeltrace_numbers splits runs on out-of-range integers instead of stitching
-        self.assertEqual(server.parse_modeltrace_numbers("12, 400, 34, 56, 78"), [34, 56, 78])
-        self.assertEqual(server.parse_modeltrace_numbers("10, 0, 20, 30"), [20, 30])
+        # 4. parse_modeltrace_numbers skips out-of-range integers without splitting (upstream ModelTrace parity)
+        self.assertEqual(server.parse_modeltrace_numbers("12, 400, 34, 56, 78"), [12, 34, 56, 78])
+        self.assertEqual(server.parse_modeltrace_numbers("10, 0, 20, 30"), [10, 20, 30])
 
         # 5. Gemini thoughtsTokenCount is not double-counted when already inside candidatesTokenCount
         _, _, u_std = server.adapters.gemini_chunk({
@@ -1744,6 +1744,266 @@ class BackendAuditRegressionTests(unittest.TestCase):
                 self.assertEqual(len(provs), 2)
                 self.assertFalse(provs[0]["has_credential"])
                 self.assertFalse(provs[1]["has_credential"])
+
+
+
+class ModelTraceAccuracyFixTests(unittest.TestCase):
+    def _make_bank_bytes(self, built_at, model_id="m1", schema="absolute_dominance_v6.portable.1"):
+        return json.dumps({
+            "schema": "absolute-dominance-v6-bank",
+            "built_at": built_at,
+            "models": [{"id": model_id, "display_name": model_id, "family": "gpt", "counts": [0] * 355}],
+            "v6_portable": {
+                "schema": schema, "M": 1, "present_sources": [model_id],
+                "ar_b0": "", "ar_a0": "", "psi_splines": {}, "pvs": [], "vmfs": [], "kr_mm": {},
+            },
+        }).encode("utf-8")
+
+    def _make_core_bytes(self, marker="v1"):
+        return (
+            "export function analyzeGlobalOutputs() { return portable.kr_mm; }\n"
+            "export function parseNumbers() { return []; }\n"
+            f"// {marker}\n" + ("x" * 10200)
+        ).encode("utf-8")
+
+    def test_ensure_writable_modeltrace_upgrades_stale_preserves_newer(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bundled = root / "bundled"
+            writable = root / "writable"
+            bundled.mkdir()
+            writable.mkdir()
+            (bundled / "unified_bank.json").write_bytes(self._make_bank_bytes("2026-12-23T00:00:00Z", "new-bundled"))
+            (bundled / "fingerprint-core.js").write_bytes(self._make_core_bytes("bundled-core-v2"))
+            (bundled / "LICENSE").write_text("MIT", encoding="utf-8")
+
+            # Case 1: older cached bank + old core -> refreshed from bundled
+            (writable / "unified_bank.json").write_bytes(self._make_bank_bytes("2026-11-25T00:00:00Z", "old-cached"))
+            (writable / "fingerprint-core.js").write_bytes(self._make_core_bytes("old-core-v1"))
+            with patch.object(server, "IS_FROZEN", True), \
+                 patch.object(server, "BUNDLED_MODELTRACE_DIR", bundled), \
+                 patch.object(server, "MODELTRACE_DIR", writable):
+                server.ensure_writable_modeltrace_files()
+            self.assertEqual(json.loads((writable / "unified_bank.json").read_text("utf-8"))["models"][0]["id"], "new-bundled")
+            self.assertIn("bundled-core-v2", (writable / "fingerprint-core.js").read_text("utf-8"))
+
+            # Case 2: newer user-synced bank -> NOT overwritten by older bundled assets
+            (writable / "unified_bank.json").write_bytes(self._make_bank_bytes("2027-01-10T00:00:00Z", "user-synced"))
+            (writable / "fingerprint-core.js").write_bytes(self._make_core_bytes("user-core-v3"))
+            with patch.object(server, "IS_FROZEN", True), \
+                 patch.object(server, "BUNDLED_MODELTRACE_DIR", bundled), \
+                 patch.object(server, "MODELTRACE_DIR", writable):
+                server.ensure_writable_modeltrace_files()
+            self.assertEqual(json.loads((writable / "unified_bank.json").read_text("utf-8"))["models"][0]["id"], "user-synced")
+            self.assertIn("user-core-v3", (writable / "fingerprint-core.js").read_text("utf-8"))
+
+            # Case 3: corrupt cached bank -> restored from bundled
+            (writable / "unified_bank.json").write_text("{broken", encoding="utf-8")
+            with patch.object(server, "IS_FROZEN", True), \
+                 patch.object(server, "BUNDLED_MODELTRACE_DIR", bundled), \
+                 patch.object(server, "MODELTRACE_DIR", writable):
+                server.ensure_writable_modeltrace_files()
+            self.assertEqual(json.loads((writable / "unified_bank.json").read_text("utf-8"))["models"][0]["id"], "new-bundled")
+
+            # Case 4: same built_at with updated bundled core -> refreshed
+            (writable / "unified_bank.json").write_bytes(self._make_bank_bytes("2026-12-23T00:00:00Z", "same-ts"))
+            (writable / "fingerprint-core.js").write_bytes(self._make_core_bytes("old-core-same-ts"))
+            with patch.object(server, "IS_FROZEN", True), \
+                 patch.object(server, "BUNDLED_MODELTRACE_DIR", bundled), \
+                 patch.object(server, "MODELTRACE_DIR", writable):
+                server.ensure_writable_modeltrace_files()
+            self.assertIn("bundled-core-v2", (writable / "fingerprint-core.js").read_text("utf-8"))
+
+    def test_default_empty_instructions_and_effort_across_all_wires(self):
+        self.assertEqual(server.PROBES["modeltrace_v6"]["instructions"], "")
+        seq = " ".join(str((i * 11) % 300 + 1) for i in range(320))
+
+        def run_wire(wire, extra_cfg=None, prov_effort="high"):
+            prov = dict(id=f"p-{wire}", name=wire, default_model="demo", auth_type="api_key",
+                        base_url="https://example.invalid", wire_api=wire,
+                        reasoning_effort=prov_effort,
+                        has_credential=True, _secrets={"api_key": "dummy"})
+            if wire == "responses":
+                ev = [
+                    dict(type="response.output_text.delta", delta=seq),
+                    dict(type="response.completed", response=dict(model="demo", usage=dict(output_tokens=320))),
+                ]
+            elif wire == "chat":
+                ev = [dict(model="demo", choices=[dict(delta=dict(content=seq), finish_reason="stop")])]
+            elif wire == "messages":
+                ev = [
+                    dict(type="message_start", message=dict(model="demo", usage=dict(input_tokens=5))),
+                    dict(type="content_block_delta", delta=dict(text=seq)),
+                    dict(type="message_delta", delta=dict(stop_reason="end_turn"), usage=dict(output_tokens=320)),
+                    dict(type="message_stop"),
+                ]
+            else:
+                ev = [dict(modelVersion="demo", candidates=[dict(content=dict(parts=[dict(text=seq)]), finishReason="STOP")])]
+            data = "".join("data: " + json.dumps(e) + "\n\n" for e in ev).encode()
+            ch = iter([data, b""])
+            resp = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"},
+                                   chunked=False, read1=lambda _, **kw: next(ch), close=lambda: None, release_conn=lambda: None)
+            out = []
+            cfg = {"probe_id": "modeltrace_v6"}
+            if extra_cfg:
+                cfg.update(extra_cfg)
+            with patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.return_value = resp
+                server.run_provider_benchmark(prov, cfg, out.append)
+                sent = json.loads(pool.request.call_args.kwargs["body"].decode("utf-8"))
+            return out[-1], sent
+
+        d_r, p_r = run_wire("responses")
+        self.assertNotIn("instructions", p_r)
+        self.assertNotIn("reasoning", p_r)
+        self.assertTrue(d_r["mt_valid"])
+
+        _, p_c = run_wire("chat")
+        self.assertFalse(any(m.get("role") == "system" for m in p_c["messages"]))
+
+        _, p_m = run_wire("messages")
+        self.assertNotIn("system", p_m)
+        self.assertEqual(p_m["max_tokens"], 16384)
+
+        _, p_g = run_wire("gemini")
+        self.assertNotIn("systemInstruction", p_g)
+        self.assertEqual(p_g["generationConfig"]["maxOutputTokens"], 16384)
+
+        # Explicit user overrides are preserved
+        _, p_ovr = run_wire("responses", {"instructions": "custom sys", "reasoning_effort": "medium"})
+        self.assertEqual(p_ovr["instructions"], "custom sys")
+        self.assertEqual(p_ovr["reasoning"], {"effort": "medium"})
+
+        _, p_auto = run_wire("responses", {"reasoning_effort": "auto"}, prov_effort="high")
+        self.assertEqual(p_auto["reasoning"], {"effort": "high"})
+
+    def test_distinct_deterministic_multi_round_challenges(self):
+        rounds = [server.generate_modeltrace_prompt(round_index=i, batch_seed="seed-abc") for i in range(3)]
+        lengths = [r[1] for r in rounds]
+        prompts = [r[0] for r in rounds]
+        self.assertEqual(len(set(lengths)), 3, lengths)
+        self.assertEqual(len(set(prompts)), 3)
+        self.assertTrue(all(308 <= n <= 342 for n in lengths))
+        # Deterministic replay
+        self.assertEqual(rounds[1], server.generate_modeltrace_prompt(round_index=1, batch_seed="seed-abc"))
+        # Backward compatible 0-arg call
+        p0, n0 = server.generate_modeltrace_prompt()
+        self.assertTrue(308 <= n0 <= 342 and len(p0) > 50)
+
+    def test_parse_modeltrace_numbers_cleaning_and_skip_oor(self):
+        # Single out-of-range slip at pos 161 in 320-number sequence -> 319 (not 160!)
+        vals = [(i * 7) % 355 + 1 for i in range(320)]
+        vals[160] = 356
+        self.assertEqual(len(server.parse_modeltrace_numbers(", ".join(map(str, vals)))), 319)
+
+        # <think> closed & unclosed
+        self.assertEqual(server.parse_modeltrace_numbers("<think>1 2 3 4 5 6 7 8 9 10</think>100, 200, 300"), [100, 200, 300])
+        self.assertEqual(server.parse_modeltrace_numbers("100, 200, 300 <think>1 2 3 4 5 6 7 8"), [100, 200, 300])
+
+        # List prefixes: colon, bold, inline
+        self.assertEqual(server.parse_modeltrace_numbers("1: 42\n2: 108\n3: 215\n4: 99"), [42, 108, 215, 99])
+        self.assertEqual(server.parse_modeltrace_numbers("**1.** 42\n**2.** 108\n**3.** 215\n**4.** 99"), [42, 108, 215, 99])
+        self.assertEqual(server.parse_modeltrace_numbers("**1)** 42\n**2)** 108\n**3)** 215"), [42, 108, 215])
+        self.assertEqual(server.parse_modeltrace_numbers("**1:** 42\n**2:** 108\n**3:** 215"), [42, 108, 215])
+        self.assertEqual(server.parse_modeltrace_numbers("1. 42, 2. 108, 3. 215, 4. 99"), [42, 108, 215, 99])
+
+        # Intro/range text stripping
+        self.assertEqual(server.parse_modeltrace_numbers("Here are 318 integers from 1 to 355:\n142, 87, 291"), [142, 87, 291])
+        self.assertEqual(server.parse_modeltrace_numbers("共325个 [1, 355]：\n142, 87, 291"), [142, 87, 291])
+        self.assertEqual(server.parse_modeltrace_numbers("共325个 [1, 355]\n142, 87, 291, 55, 66, 77"), [142, 87, 291, 55, 66, 77])
+        self.assertEqual(server.parse_modeltrace_numbers("Here are 325 random numbers from 1 to 355\n142, 87, 291, 55, 66, 77"), [142, 87, 291, 55, 66, 77])
+
+    def test_mt_valid_truncated_short_and_custom_bank_threshold(self):
+        prov = dict(id="mtv", name="mtv", default_model="demo", auth_type="api_key",
+                    base_url="https://example.invalid", wire_api="responses",
+                    has_credential=True, _secrets={"api_key": "dummy"})
+
+        def run_mt(text, finish_reason="completed", status="completed"):
+            ev = [
+                dict(type="response.output_text.delta", delta=text),
+                dict(type="response.completed" if status == "completed" else "response.incomplete",
+                     response=dict(model="demo", status=status,
+                                   incomplete_details=({"reason": finish_reason} if status != "completed" else None),
+                                   usage=dict(output_tokens=100))),
+            ]
+            data = "".join("data: " + json.dumps(e) + "\n\n" for e in ev).encode()
+            ch = iter([data, b""])
+            resp = SimpleNamespace(status=200, headers={"Content-Type": "text/event-stream"},
+                                   chunked=False, read1=lambda _, **kw: next(ch), close=lambda: None, release_conn=lambda: None)
+            out = []
+            with patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.return_value = resp
+                server.run_provider_benchmark(prov, {"probe_id": "modeltrace_v6", "mt_round_index": 0, "mt_batch_seed": "s1"}, out.append)
+            return out[-1]
+
+        # Short output (< ceil(expected * 0.55)) -> mt_valid=False
+        short_d = run_mt(" ".join(str((i * 5) % 300 + 1) for i in range(95)))
+        self.assertFalse(short_d["mt_valid"])
+        self.assertIn("有效数字不足", short_d["mt_invalid_reason"])
+        self.assertTrue(any(c["name"] == "回答未截断且达标" and not c["passed"] for c in short_d["fingerprint"]["probe_checks"]))
+
+        # Truncated even with 300 ints -> mt_valid=False
+        full_seq = " ".join(str((i * 5) % 300 + 1) for i in range(300))
+        trunc_d = run_mt(full_seq, finish_reason="max_tokens", status="incomplete")
+        self.assertFalse(trunc_d["mt_valid"])
+        self.assertIn("截断", trunc_d["mt_invalid_reason"])
+
+        # Custom bank enforces expected_count * 0.55 when provided, stays >=80 when omitted
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            tb = Path(td) / "custom_bank.json"
+            seq100 = " ".join(str((i * 7) % 300 + 1) for i in range(100))
+            with patch.object(server, "CUSTOM_BANK_PATH", tb):
+                with self.assertRaises(ValueError):
+                    server.enroll_custom_bank_entry({"model_id": "m1", "outputs": [seq100], "expected_counts": [320]})
+                bank, st = server.enroll_custom_bank_entry({"model_id": "m1", "outputs": [seq100]}, return_stats=True)
+                self.assertEqual(st["added_rounds"], 1)
+                self.assertEqual(bank["models"]["m1"]["total_numbers"], 100)
+
+    def test_sync_modeltrace_schema_validation_and_lock(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mt_bank = root / "unified_bank.json"
+            mt_core = root / "fingerprint-core.js"
+            orig_bank = self._make_bank_bytes("2026-12-01T00:00:00Z", "orig")
+            orig_core = self._make_core_bytes("orig-core")
+            mt_bank.write_bytes(orig_bank)
+            mt_core.write_bytes(orig_core)
+
+            bad_schema_bank = self._make_bank_bytes("2026-12-25T00:00:00Z", "v7", schema="unknown_v7.1")
+            good_core = self._make_core_bytes("new-core")
+            def fake_bad_schema(method, url, **kw):
+                return SimpleNamespace(status=200, data=bad_schema_bank if url.endswith(".json") else good_core)
+            with patch.object(server, "MODELTRACE_DIR", root), \
+                 patch.object(server, "MODELTRACE_BANK", mt_bank), \
+                 patch.object(server, "MODELTRACE_CORE", mt_core), \
+                 patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.side_effect = fake_bad_schema
+                with self.assertRaises(RuntimeError):
+                    server.sync_modeltrace_from_github("direct")
+            self.assertEqual(mt_bank.read_bytes(), orig_bank)
+            self.assertEqual(mt_core.read_bytes(), orig_core)
+
+            # Good bank + JS missing required export -> rejected without overwriting bank
+            good_bank = self._make_bank_bytes("2026-12-25T00:00:00Z", "good-v6")
+            bad_core = ("export const nope = 1;\n" + ("y" * 10200)).encode("utf-8")
+            def fake_bad_core(method, url, **kw):
+                return SimpleNamespace(status=200, data=good_bank if url.endswith(".json") else bad_core)
+            with patch.object(server, "MODELTRACE_DIR", root), \
+                 patch.object(server, "MODELTRACE_BANK", mt_bank), \
+                 patch.object(server, "MODELTRACE_CORE", mt_core), \
+                 patch.object(server, "make_http_pool") as pool:
+                pool.return_value = (pool, "direct")
+                pool.request.side_effect = fake_bad_core
+                with self.assertRaises(RuntimeError):
+                    server.sync_modeltrace_from_github("direct")
+            self.assertEqual(mt_bank.read_bytes(), orig_bank)
+            self.assertEqual(mt_core.read_bytes(), orig_core)
 
 
 if __name__ == "__main__":

@@ -187,16 +187,23 @@ def parse_models_response(data, wire):
 
 def payload_for(wire, model, instructions, prompt, max_tokens=4096, include_usage=True):
     if wire == "messages":
-        return dict(model=model, system=instructions, max_tokens=max_tokens, stream=True,
+        body = dict(model=model, max_tokens=max_tokens, stream=True,
                     messages=[dict(role="user", content=prompt)])
+        if instructions:
+            body["system"] = instructions
+        return body
     if wire == "gemini":
-        body = {"systemInstruction": {"parts": [{"text": instructions}]},
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+        body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+        if instructions:
+            body["systemInstruction"] = {"parts": [{"text": instructions}]}
         if max_tokens:
             body["generationConfig"] = {"maxOutputTokens": max_tokens}
         return body
-    body = dict(model=model, stream=True, messages=[
-        dict(role="system", content=instructions), dict(role="user", content=prompt)])
+    msgs = []
+    if instructions:
+        msgs.append(dict(role="system", content=instructions))
+    msgs.append(dict(role="user", content=prompt))
+    body = dict(model=model, stream=True, messages=msgs)
     if include_usage:
         body["stream_options"] = {"include_usage": True}
     return body
