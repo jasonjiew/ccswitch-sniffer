@@ -8,7 +8,7 @@ and merges fresher OAuth tokens from ~/.codex/auth.json when applicable.
 from __future__ import annotations
 
 import adapters
-import codecs
+import copy
 import hashlib
 import html
 import json
@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -60,6 +61,7 @@ _PROVIDER_MODELS_LOCK = threading.Lock()
 _APP_CONFIG_LOCK = threading.RLock()
 _CUSTOM_BANK_LOCK = threading.Lock()
 _MODELTRACE_LOCK = threading.RLock()
+_MODELTRACE_META_CACHE: tuple[tuple, dict[str, Any]] | None = None
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MODELTRACE_REPO = "xqy2006/ModelTrace"
 MODELTRACE_RAW_BASE = f"https://raw.githubusercontent.com/{MODELTRACE_REPO}/main"
@@ -420,8 +422,7 @@ def sync_app_provider_models(
     custom_proxy: str = "",
     timeout_s: float = 12.0,
 ) -> dict[str, Any]:
-    providers = load_providers(app, include_secrets=True)
-    targets = [p for p in providers if (not provider_id or p["id"] == provider_id)]
+    targets = load_providers(app, include_secrets=True, provider_id=provider_id or None)
     if provider_id and not targets:
         raise ValueError(f"Provider not found: {provider_id}")
 
@@ -806,29 +807,32 @@ def load_live_codex_auth() -> dict[str, Any]:
     return {}
 
 
-def load_providers(app="codex", include_secrets: bool = False) -> list[dict[str, Any]]:
+def load_providers(app="codex", include_secrets: bool = False, *, provider_id: str | None = None) -> list[dict[str, Any]]:
     if app not in adapters.APPS:
         raise ValueError("未知应用")
     db_path, _db_source = resolve_cc_switch_db()
     if not db_path.is_file():
         raise FileNotFoundError(f"未找到 cc-switch 数据库: {db_path}")
 
-    live_auth = load_live_codex_auth() if app == "codex" else {}
-    live_refresh_ts = parse_iso_ts(live_auth.get("last_refresh"))
+    live_auth = None
+    live_refresh_ts = 0.0
 
     uri = _sqlite_ro_uri(db_path)
     conn = sqlite3.connect(uri, uri=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
     try:
-        rows = conn.execute(
-            """
+        query = """
             SELECT id, name, category, is_current, sort_index, website_url,
                    notes, icon, icon_color, settings_config, meta, provider_type
             FROM providers
             WHERE app_type = ?
-            ORDER BY COALESCE(sort_index, 999999), created_at
-            """, (app,)
-        ).fetchall()
+        """
+        params = [app]
+        if provider_id is not None:
+            query += " AND id = ? COLLATE BINARY"
+            params.append(provider_id)
+        query += " ORDER BY COALESCE(sort_index, 999999), created_at"
+        rows = conn.execute(query, params).fetchall()
     finally:
         conn.close()
 
@@ -879,6 +883,9 @@ def load_providers(app="codex", include_secrets: bool = False) -> list[dict[str,
 
         # For OpenAI Official (ChatGPT OAuth), merge fresher ~/.codex/auth.json token
         if auth_mode == "chatgpt" or (r["id"] == "codex-official" and not api_key):
+            if live_auth is None:
+                live_auth = load_live_codex_auth()
+                live_refresh_ts = parse_iso_ts(live_auth.get("last_refresh"))
             db_refresh_ts = parse_iso_ts(auth.get("last_refresh"))
             live_tokens = live_auth.get("tokens") if isinstance(live_auth.get("tokens"), dict) else {}
             live_at = live_tokens.get("access_token")
@@ -1255,13 +1262,18 @@ def _is_valid_modeltrace_core(data: bytes) -> bool:
 
 
 def get_modeltrace_meta() -> dict[str, Any]:
+    global _MODELTRACE_META_CACHE
     with _MODELTRACE_LOCK:
-        if not MODELTRACE_BANK.exists():
-            return {"available": False, "repo": MODELTRACE_REPO}
         try:
-            bank = json.loads(MODELTRACE_BANK.read_text(encoding="utf-8"))
-            models = bank.get("models") or []
-            return {
+            stat = MODELTRACE_BANK.stat()
+            key = (MODELTRACE_BANK, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            if _MODELTRACE_META_CACHE and _MODELTRACE_META_CACHE[0] == key:
+                return copy.deepcopy(_MODELTRACE_META_CACHE[1])
+            ok, _, bank = _parse_bank_meta_safe(MODELTRACE_BANK.read_bytes())
+            if not ok or not bank:
+                raise ValueError("公开指纹库格式无效，请重新同步")
+            models = bank["models"]
+            meta = {
                 "available": True,
                 "repo": MODELTRACE_REPO,
                 "schema": bank.get("schema", ""),
@@ -1279,20 +1291,27 @@ def get_modeltrace_meta() -> dict[str, Any]:
                     for m in models
                 ],
             }
+            # The sync response adds request-specific fields. Keep the cached summary isolated.
+            _MODELTRACE_META_CACHE = (key, meta)
+            return copy.deepcopy(meta)
+        except FileNotFoundError:
+            _MODELTRACE_META_CACHE = None
+            return {"available": False, "repo": MODELTRACE_REPO}
         except Exception as e:
             return {"available": False, "repo": MODELTRACE_REPO, "error": str(e)}
 
 
 def load_custom_bank() -> dict[str, Any]:
-    if not CUSTOM_BANK_PATH.exists():
-        return {"models": {}}
     try:
         data = json.loads(CUSTOM_BANK_PATH.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("models"), dict):
-            return data
-    except Exception:
-        pass
-    return {"models": {}}
+    except FileNotFoundError:
+        return {"models": {}}
+    except (OSError, ValueError) as exc:
+        raise ValueError("无法读取本地自建库，请检查 custom_bank.json") from exc
+    if (not isinstance(data, dict) or not isinstance(data.get("models"), dict)
+            or not all(isinstance(entry, dict) for entry in data["models"].values())):
+        raise ValueError("本地自建库格式无效，请检查 custom_bank.json")
+    return data
 
 
 def safe_write_bytes(path: Path, data: bytes) -> None:
@@ -1481,6 +1500,7 @@ def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -
 
 
 def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | None = None) -> dict[str, Any]:
+    global _MODELTRACE_META_CACHE
     prev_meta = get_modeltrace_meta()
     prev_built_at = prev_meta.get("built_at", "")
     prev_ids = {m["id"] for m in (prev_meta.get("models") or [])}
@@ -1508,6 +1528,7 @@ def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | 
         with _MODELTRACE_LOCK:
             safe_write_bytes(MODELTRACE_CORE, r_core.data)
             safe_write_bytes(MODELTRACE_BANK, r_bank.data)
+            _MODELTRACE_META_CACHE = None
 
         meta = get_modeltrace_meta()
         new_ids = {m["id"] for m in (meta.get("models") or [])}
@@ -2315,6 +2336,33 @@ def _parse_max_tokens_limit(err_text: str, current: int) -> int | None:
     return None
 
 
+def iter_sse_blocks(chunks: Iterable[bytes]) -> Iterator[str]:
+    """Split on blank lines without repeatedly scanning the growing event or copying its tail."""
+    partial = bytearray()
+    lines: list[bytes] = []
+    for chunk in chunks:
+        if not chunk:
+            continue
+        parts = chunk.split(b"\n")
+        tail = parts.pop()
+        for line in parts:
+            if partial:
+                partial.extend(line)
+                line = bytes(partial)
+                partial.clear()
+            line = line.removesuffix(b"\r")
+            if line:
+                lines.append(line)
+            elif lines:
+                yield b"\n".join(lines).decode("utf-8", "replace")
+                lines.clear()
+        partial.extend(tail)
+    if partial:
+        lines.append(bytes(partial))
+    if lines:
+        yield b"\n".join(lines).decode("utf-8", "replace")
+
+
 def run_provider_benchmark(
     provider: dict[str, Any],
     req_cfg: dict[str, Any],
@@ -2579,7 +2627,6 @@ def run_provider_benchmark(
         })
 
         # Stream and parse SSE events
-        buffer = ""
         output_parts: list[str] = []
         reasoning_parts: list[str] = []
         refusal_parts: list[str] = []
@@ -2969,7 +3016,6 @@ def run_provider_benchmark(
         content_type = raw_headers.get("content-type", "").lower()
         try:
             if "text/event-stream" in content_type or (resp.chunked and "application/json" not in content_type):
-                decoder = codecs.getincrementaldecoder("utf-8")("replace")
                 def iter_unbuffered_bytes():
                     if resp.chunked and resp.supports_chunked_reads():
                         yield from resp.read_chunked(amt=None, decode_content=True)
@@ -2980,26 +3026,20 @@ def run_provider_benchmark(
                                 break
                             yield data
 
-                for chunk in iter_unbuffered_bytes():
+                def active_chunks():
+                    for chunk in iter_unbuffered_bytes():
+                        if cancel_event is not None and cancel_event.is_set():
+                            return
+                        yield chunk
+
+                for block in iter_sse_blocks(active_chunks()):
                     if cancel_event is not None and cancel_event.is_set():
                         _discard_response(resp)
                         return
-                    if not chunk:
-                        continue
-                    buffer += decoder.decode(chunk)
-                    buffer = buffer.replace("\r\n", "\n")
-                    while "\n\n" in buffer:
-                        block, buffer = buffer.split("\n\n", 1)
-                        if block.strip():
-                            handle_sse_block(block)
+                    handle_sse_block(block)
                 if cancel_event is not None and cancel_event.is_set():
                     _discard_response(resp)
                     return
-                tail = decoder.decode(b"", final=True)
-                if tail:
-                    buffer += tail
-                if buffer.strip():
-                    handle_sse_block(buffer)
             else:
                 # Non-SSE JSON response fallback (bounded read prevents runaway memory usage)
                 try:
@@ -3682,11 +3722,9 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                     })
                     return
                 providers = load_providers(app_name)
-                all_models: list[str] = []
-                for p in providers:
-                    for m in (p.get("synced_models") or []) + (p.get("catalog_models") or []):
-                        if m not in all_models:
-                            all_models.append(m)
+                all_models = list(dict.fromkeys(
+                    m for p in providers for m in (p.get("synced_models") or []) + (p.get("catalog_models") or [])
+                ))
                 self.send_json({
                     "providers": providers, "apps": adapters.APPS,
                     "probes": probes_out,
@@ -3711,7 +3749,12 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/custom-bank":
-            self.send_json({"ok": True, "bank": load_custom_bank()})
+            try:
+                with _CUSTOM_BANK_LOCK:
+                    bank = load_custom_bank()
+                self.send_json({"ok": True, "bank": bank})
+            except ValueError as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=500)
             return
 
         if path == "/api/health":
@@ -3724,8 +3767,9 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/lifecycle":
-            ev = getattr(self.server, "shutdown_event", None)
-            if ev is not None and ev.is_set():
+            # Plain ThreadingHTTPServer instances also need a blocking wait between pings.
+            ev = getattr(self.server, "shutdown_event", None) or threading.Event()
+            if ev.is_set():
                 self.send_json({"ok": False, "shutting_down": True}, status=503)
                 return
             qs = urllib.parse.parse_qs(parsed.query)
@@ -3742,7 +3786,7 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             try:
                 self.wfile.write(b"event: connected\ndata: ok\n\n")
                 self.wfile.flush()
-                while ev is None or not ev.wait(timeout=2.0):
+                while not ev.wait(timeout=2.0):
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
@@ -3761,11 +3805,15 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/custom-bank":
             qs = urllib.parse.parse_qs(parsed.query)
             model_id = (qs.get("model") or [""])[0].strip()
-            with _CUSTOM_BANK_LOCK:
-                bank = load_custom_bank()
-                if model_id and model_id in bank["models"]:
-                    del bank["models"][model_id]
-                    save_custom_bank(bank)
+            try:
+                with _CUSTOM_BANK_LOCK:
+                    bank = load_custom_bank()
+                    if model_id and model_id in bank["models"]:
+                        del bank["models"][model_id]
+                        save_custom_bank(bank)
+            except (OSError, ValueError) as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=500)
+                return
             self.send_json({"ok": True, "bank": bank})
             return
         self.send_json({"error": "Not found"}, status=404)
@@ -3890,7 +3938,7 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
         provider_id = provider_id.strip()
 
         try:
-            providers = load_providers(str(req_cfg.get("app") or "codex"), include_secrets=True)
+            providers = load_providers(str(req_cfg.get("app") or "codex"), include_secrets=True, provider_id=provider_id)
         except ValueError as e:
             self.send_json({"error": str(e)}, status=400)
             return
@@ -3946,19 +3994,15 @@ def is_server_already_running() -> bool:
 
 
 def find_app_browser() -> str | None:
-    """Locate Edge or Chrome on Windows to open a standalone chromeless desktop app window."""
-    candidates = [
-        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
-    ]
-    for c in candidates:
-        if c.exists():
-            return str(c)
-    for name in ("msedge.exe", "chrome.exe"):
+    """Prefer Chrome. Some Edge builds repeatedly recover the push database in custom profiles."""
+    roots = [os.environ.get("PROGRAMFILES", r"C:\Program Files"),
+             os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
+             os.environ.get("LOCALAPPDATA")]
+    for vendor, product, name in (("Google", "Chrome", "chrome.exe"), ("Microsoft", "Edge", "msedge.exe")):
+        for root in filter(None, roots):
+            candidate = Path(root) / vendor / product / "Application" / name
+            if candidate.is_file():
+                return str(candidate)
         found = shutil.which(name)
         if found:
             return found
@@ -4086,18 +4130,16 @@ def launch_standalone_window(url: str, server: BenchmarkHTTPServer | None = None
             server.start_startup_watchdog(timeout=90.0)
         return False
 
-    profile_dir = DATA_DIR / "app-profile"
-    profile_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        browser,
-        f"--app={url}",
-        f"--user-data-dir={profile_dir}",
-        "--window-size=1420,900",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-mode",
-        "--disable-features=msEdgeSidebarV2",
-    ]
+    cmd = [browser, f"--app={url}", "--window-size=1420,900"]
+    if Path(browser).name.lower() == "chrome.exe":
+        # Never open an Edge profile with Chrome or modify the user's normal browser flags.
+        profile_dir = DATA_DIR / "app-profile-chrome"
+        profile_dir.mkdir(parents=True, exist_ok=True)
+        cmd.extend([f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check",
+                    "--disable-background-mode", "--disable-background-networking", "--disable-sync",
+                    "--disable-notifications", "--disable-extensions"])
+    # With only Edge installed, let the normal browser host the app window. The lifecycle
+    # connection handles shutdown even when the browser process outlives the window.
     proc = subprocess.Popen(cmd)
 
     if server is not None:

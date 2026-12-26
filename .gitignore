@@ -13,6 +13,8 @@ venv/
 
 # Local runtime state, caches & user data
 app-profile/
+app-profile-chrome/
+output/playwright/
 app_config.json
 server.log
 server.pid

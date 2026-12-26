@@ -1,5 +1,6 @@
 """Offline protocol regression tests. Never contacts a provider."""
 import json
+import tempfile
 import threading
 import time
 import http.server
@@ -13,6 +14,17 @@ import server
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_sse_framing_across_bytes_and_event_boundaries(self):
+        data = "\r\nevent: update\r\ndata: 测试\r\n\r\ndata: 2\n\ndata: 3\n\ndata: 末尾".encode()
+        expected = ["event: update\ndata: 测试", "data: 2", "data: 3", "data: 末尾"]
+        for n in (1, 2, 7, len(data)):
+            self.assertEqual(list(server.iter_sse_blocks(data[i:i+n] for i in range(0, len(data), n))), expected)
+        chunks = iter([b"data: one\n\n", b"data: two\n\n"])
+        self.assertEqual(next(server.iter_sse_blocks(chunks)), "data: one")
+        self.assertEqual(next(chunks), b"data: two\n\n")
+        self.assertEqual(list(server.iter_sse_blocks([b"x" * 256] * 1600 + [b"\r", b"", b"\n\r\n"])), ["x" * 409600])
+        self.assertEqual(list(server.iter_sse_blocks([b"data: x\n\n" * 4000])), ["data: x"] * 4000)
+
     def check_stream(self, wire, events, path, auth, field, kind="api_key"):
         provider = dict(id="test", name="test", default_model="demo", auth_type=kind,
                         base_url="https://example.invalid", wire_api=wire,
@@ -125,6 +137,52 @@ class ProtocolTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_app_prefers_chrome_and_keeps_edge_profile_separate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            chrome = root / "Google/Chrome/Application/chrome.exe"
+            edge = root / "Microsoft/Edge/Application/msedge.exe"
+            for browser in (chrome, edge):
+                browser.parent.mkdir(parents=True)
+                browser.touch()
+            with (patch.dict(server.os.environ, {"PROGRAMFILES": tmp, "PROGRAMFILES(X86)": tmp,
+                                                 "LOCALAPPDATA": tmp}),
+                  patch.object(server.shutil, "which", return_value=None),
+                  patch.object(server, "DATA_DIR", root),
+                  patch.object(server.subprocess, "Popen") as launch):
+                url = "http://127.0.0.1:18923/"
+                self.assertTrue(server.launch_standalone_window(url))
+                args = launch.call_args.args[0]
+                self.assertEqual(args[0], str(chrome))
+                self.assertIn(f"--app={url}", args)
+                self.assertIn(f"--user-data-dir={root / 'app-profile-chrome'}", args)
+                self.assertIn("--disable-background-mode", args)
+                self.assertIn("--disable-background-networking", args)
+                chrome.unlink()
+                self.assertTrue(server.launch_standalone_window(url))
+                args = launch.call_args.args[0]
+                self.assertEqual(args[0], str(edge))
+                self.assertIn(f"--app={url}", args)
+                self.assertFalse(any(arg.startswith("--user-data-dir") for arg in args))
+                self.assertFalse((root / "app-profile").exists())
+
+    def test_lifecycle_without_shutdown_event_waits_between_pings(self):
+        # The alternate server has no shutdown_event. A busy loop would send the
+        # first ping immediately after connecting, flooding the idle client.
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.BenchmarkHandler)
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with self._open_sse(f"http://127.0.0.1:{srv.server_port}", "plain") as sse:
+                self.assertEqual(sse.readline(), b"data: ok\n")
+                self.assertEqual(sse.readline(), b"\n")
+                start = time.monotonic()
+                self.assertEqual(sse.readline(), b": ping\n")
+                self.assertGreater(time.monotonic() - start, 1.0)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
     def _start_server(self, *, auto_shutdown=True, grace=0.25):
         srv = server.BenchmarkHTTPServer(
             ("127.0.0.1", 0),
@@ -1716,6 +1774,38 @@ class BackendAuditRegressionTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_load_single_provider_is_live_and_app_scoped(self):
+        import sqlite3
+        pid = "demo's ?"
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "mock.db"
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE providers (id TEXT COLLATE NOCASE, app_type TEXT, name TEXT, category TEXT, "
+                         "is_current INTEGER, sort_index INTEGER, created_at TEXT, website_url TEXT, notes TEXT, "
+                         "icon TEXT, icon_color TEXT, settings_config TEXT, meta TEXT, provider_type TEXT)")
+            for app, key in [("codex", pid), ("codex", "other"), ("claude", pid)]:
+                config = {"config": 'model="demo"', "auth": {"OPENAI_API_KEY": "dummy"},
+                          "env": {"ANTHROPIC_API_KEY": "dummy"}}
+                conn.execute("INSERT INTO providers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             (key, app, app, "custom", 0, 0, "", "", "", "", "", json.dumps(config), "{}", "custom"))
+            conn.commit()
+            with patch.object(server, "resolve_cc_switch_db", return_value=(db, "test")), \
+                 patch.object(server, "load_live_codex_auth") as auth, \
+                 patch.object(server, "load_provider_models_cache", return_value={"apps": {"codex": {pid: {"models": ["mock"]}}}}):
+                for app in ("codex", "claude"):
+                    target = next(p for p in server.load_providers(app, True) if p["id"] == pid)
+                    with patch.object(server.tomllib, "loads", wraps=server.tomllib.loads) as parse:
+                        self.assertEqual(server.load_providers(app, True, provider_id=pid), [target])
+                        self.assertEqual(parse.call_count, int(app == "codex"))
+                self.assertFalse(server.load_providers(provider_id=pid.upper()))
+                conn.execute("UPDATE providers SET settings_config='{}' WHERE id=?", (pid,))
+                conn.commit()
+                fresh = server.load_providers(provider_id=pid)[0]
+                self.assertFalse(fresh["has_credential"])
+                self.assertEqual(fresh["default_model"], "mock")
+                auth.assert_not_called()
+            conn.close()
+
     def test_load_providers_handles_malformed_codex_record(self):
         import sqlite3, tempfile
         with tempfile.TemporaryDirectory() as td:
@@ -1748,6 +1838,39 @@ class BackendAuditRegressionTests(unittest.TestCase):
 
 
 class ModelTraceAccuracyFixTests(unittest.TestCase):
+    def test_broken_custom_bank_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(server, "CUSTOM_BANK_PATH", Path(td) / "custom.json"):
+            self.assertEqual(server.load_custom_bank(), {"models": {}})
+            for raw in ('{"models":', '{"models":[]}', '{"models":{"demo":null}}'):
+                server.CUSTOM_BANK_PATH.write_text(raw, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "自建库"):
+                    server.enroll_custom_bank_entry({"model_id": "new", "outputs": ["1 " * 200]})
+                self.assertEqual(server.CUSTOM_BANK_PATH.read_text(encoding="utf-8"), raw)
+
+    def test_meta_cache_follows_bank_and_isolates_mutations(self):
+        with tempfile.TemporaryDirectory() as td:
+            bank = Path(td) / "bank.json"
+            with patch.object(server, "MODELTRACE_BANK", bank):
+                self.assertFalse(server.get_modeltrace_meta()["available"])
+                bank.write_bytes(self._make_bank_bytes("2026-01-01"))
+                with patch.object(server.json, "loads", wraps=json.loads) as parse:
+                    meta = server.get_modeltrace_meta()
+                    meta["models"][0]["id"] = "mutated"
+                    meta["synced_at"] = "changed"
+                    second = server.get_modeltrace_meta()
+                    self.assertEqual(second["models"][0]["id"], "m1")
+                    self.assertNotIn("synced_at", second)
+                    self.assertEqual(parse.call_count, 1)
+                other = Path(td) / "other.json"
+                other.write_bytes(self._make_bank_bytes("2026-01-02", "m2"))
+                with patch.object(server, "MODELTRACE_BANK", other):
+                    self.assertEqual(server.get_modeltrace_meta()["models"][0]["id"], "m2")
+                self.assertEqual(server.get_modeltrace_meta()["models"][0]["id"], "m1")
+                other.replace(bank)
+                self.assertEqual(server.get_modeltrace_meta()["models"][0]["id"], "m2")
+                bank.unlink()
+                self.assertFalse(server.get_modeltrace_meta()["available"])
+
     def _make_bank_bytes(self, built_at, model_id="m1", schema="absolute_dominance_v6.portable.1"):
         return json.dumps({
             "schema": "absolute-dominance-v6-bank",
