@@ -1400,6 +1400,14 @@ def modeltrace_sample_hash(nums: list[int]) -> str:
     return hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
 
 
+def is_repeating_sample(nums: list[int]) -> bool:
+    """Reject constant values and exact short loops, including a partial final loop."""
+    return len(nums) >= 80 and any(
+        all(nums[i] == nums[i - period] for i in range(period, len(nums)))
+        for period in range(1, 9)
+    )
+
+
 def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -> Any:
     if not isinstance(body, dict):
         raise ValueError("请求体必须为 JSON 对象")
@@ -1456,7 +1464,7 @@ def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -
                     exp_i = cand_e
             min_req_i = max(80, math.ceil(exp_i * 0.55)) if exp_i else 80
             nums = parse_modeltrace_numbers(str(txt or ""))
-            if len(nums) < min_req_i:
+            if len(nums) < min_req_i or is_repeating_sample(nums):
                 continue
             seq_hash = modeltrace_sample_hash(nums)
             if seq_hash in existing_hashes or seq_hash in seen_batch:
@@ -1471,7 +1479,7 @@ def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -
             stats = {"storage_key": storage_key, "added_rounds": 0, "skipped_duplicates": skipped_duplicates, "added_numbers": 0}
             return (bank, stats) if return_stats else bank
         if len(all_nums) < 80:
-            raise ValueError(f"有效整数不足（新增 {len(all_nums)} 个，至少需要 80 个；请先用 ModelTrace 探针测完后再录入）")
+            raise ValueError(f"有效整数不足（新增 {len(all_nums)} 个，每轮至少 80 个且须达到目标的 55%，排除常量和短周期重复序列）")
 
         counts = [0] * 355
         for n in all_nums:
@@ -1660,7 +1668,7 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
         normalized_from = "html_escaped"
         m = _first_svg(candidate)
     has_open = bool(re.search(r"<svg\b", candidate, re.I))
-    mode = {"score_version": 2, "require_animation": require_animation}
+    mode = {"score_version": 3, "require_animation": require_animation}
     if not m:
         if has_open:
             err_msg = "SVG 未闭合（可能触发截断或超长）"
@@ -1870,12 +1878,13 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
             score_breakdown["cap"] = cap - structure
             structure = cap
         if require_animation:
-            # Count independent targets, not repeated declarations on the same object.
+            # A complex animation can still draw the wrong subject. Keep this
+            # code-only reference score below 74 and weight declarations lightly.
             score_breakdown = {
-                "structure": round(structure * 0.65),
-                "animation": 15 if has_animation else 0,
-                "loop": 10 if motion["has_loop"] else 0,
-                "targets": 5 * min(2, max(0, motion["animation_targets"] - 1)),
+                "structure": round(structure * 0.55),
+                "animation": 8 if has_animation else 0,
+                "loop": 6 if motion["has_loop"] else 0,
+                "targets": 2 * min(2, max(0, motion["animation_targets"] - 1)),
             }
         score = sum(score_breakdown.values())
 
@@ -1938,7 +1947,7 @@ def evaluate_probe_checks(
         has_exp = isinstance(expected_count, int) and not isinstance(expected_count, bool) and expected_count > 0
         min_req = max(80, math.ceil(expected_count * 0.55)) if has_exp else 80
         checks.append({
-            "name": "有效整数数量 (>=80 可归因)" if not has_exp else f"有效整数数量 (>={min_req} 可归因)",
+            "name": f"有效整数数量 (>={min_req})",
             "passed": cnt >= min_req,
             "detail": f"{cnt} 个" if not has_exp else f"{cnt}/{min_req} 个",
         })
@@ -1947,11 +1956,14 @@ def evaluate_probe_checks(
             "passed": cnt >= 260,
             "detail": f"{cnt} 个",
         })
-        if has_exp or truncated:
+        repeating = is_repeating_sample(nums)
+        if has_exp or truncated or repeating:
             checks.append({
                 "name": "回答未截断且达标",
-                "passed": (not truncated) and cnt >= min_req,
-                "detail": "已截断" if truncated else (f"通过 ({cnt}/{expected_count})" if (has_exp and cnt >= min_req) else f"不足 ({cnt}/{min_req})"),
+                "passed": not truncated and cnt >= min_req and not repeating,
+                "detail": "已截断" if truncated else "常量或短周期重复序列" if repeating else (
+                    f"通过 ({cnt}/{expected_count})" if cnt >= min_req else f"不足 ({cnt}/{min_req})"
+                ),
             })
         return checks
     if probe_id == "fingerprint_std":
@@ -3312,10 +3324,12 @@ def run_provider_benchmark(
             else None
         )
 
-        if fake_stream:
+        # A short answer can arrive in one event without implying fake streaming.
+        # There is no measured decode interval in that case.
+        if fake_stream or len(text_chunk_times) < 2 or visible_span_ms < 1.0:
             output_tps = e2e_tps
             visible_tps = round(visible_tokens / (total_ms / 1000.0), 2) if total_ms > 0 else e2e_tps
-            tps_method = "e2e_fake_stream"
+            tps_method = "e2e_fake_stream" if fake_stream else "e2e_short"
         elif hidden_reasoning:
             visible_tps = round(visible_tokens / (max(1.0, visible_span_ms) / 1000.0), 2) if visible_tokens > 0 else 0.0
             output_tps = visible_tps
@@ -3400,6 +3414,9 @@ def run_provider_benchmark(
             elif mt_parsed_count < mt_min_required:
                 mt_valid = False
                 mt_invalid_reason = f"有效数字不足（{mt_parsed_count}/{mt_min_required}，目标 {expected_count or '≥80'}）"
+            elif is_repeating_sample(mt_nums):
+                mt_valid = False
+                mt_invalid_reason = "常量或短周期重复序列，无法用作归因样本"
             else:
                 mt_valid = True
 
@@ -3796,6 +3813,24 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
                 self.server.request_shutdown("api/shutdown")
             else:
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+
+        if parsed.path == "/api/svg/analyze":
+            body = self._read_json_body(1 * 1024 * 1024, allow_empty=False)
+            if body is None:
+                return
+            output_text = body.get("output_text")
+            require_animation = body.get("require_animation")
+            if not isinstance(output_text, str) or not output_text.strip():
+                self.send_json({"ok": False, "error": "Missing SVG output_text"}, status=400)
+                return
+            if require_animation is not None and not isinstance(require_animation, bool):
+                self.send_json({"ok": False, "error": "require_animation must be boolean"}, status=400)
+                return
+            self.send_json({
+                "ok": True,
+                "svg_meta": extract_and_analyze_svg(output_text, require_animation=require_animation),
+            })
             return
 
         if parsed.path == "/api/client-leave":

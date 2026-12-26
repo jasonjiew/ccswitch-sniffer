@@ -87,17 +87,103 @@ async function checkSimilarity(page) {
   }, results);
 }
 
+async function checkScoreDetails(page) {
+  const scores = await page.evaluate(() => {
+    const r = state.results;
+    const pair = (id, outputs) => {
+      const rounds = outputs.map(output_text => ({ ...r[id], output_text }));
+      state.roundHistory[id] = rounds;
+      r[id] = aggregateRounds(rounds, 3);
+    };
+    pair('p0', ['ABC', 'ABC']);
+    pair('p1', ['XYZ', 'ABC']);
+    pair('p2', ['', 'ABC']);
+    r.p3 = { ...r.p3, probe_id:'fingerprint_std', metrics:{ ...r.p3.metrics, ttft_ms:1, output_tps:3200 } };
+    r.p4 = { ...r.p4, metrics:{ ...r.p4.metrics, fake_stream:true, output_tps:5000 } };
+    delete r.p5;
+    state.baselineId = 'p0';
+    renderAll();
+    return { pair: computeOverallSimilarity(r.p0,r.p1), bad: computeOverallSimilarity(r.p0,r.p2), metrics:r.p0.metrics };
+  });
+  assert.equal(scores.pair.combined, 78);
+  assert.equal(scores.pair.text, 50);
+  assert.equal(scores.pair.planned, 3);
+  assert.equal(scores.bad.combined, null);
+  assert.equal(scores.metrics.output_tps, 58.33);
+  assert.equal(scores.metrics.tps_method, 'e2e_short');
+  await page.click('[data-kpi=output_tps]');
+  assert.equal(await page.textContent('tr[data-pid=p4] .rank-cell'), '–');
+  assert.equal(await page.textContent('tr[data-pid=p3] .rank-cell'), '–');
+  assert.equal(await page.textContent('#kpiBestTps'), '70.0 tok/s');
+  await page.selectOption('#selRankScope', 'fingerprint_std');
+  assert.equal(await page.locator('#latencyChart .bar-row').count(), 1);
+  assert.equal(await page.textContent('tr[data-pid=p3] .rank-cell'), '1');
+  await page.selectOption('#selRankScope', 'speed_fast');
+  await page.click('[data-filter=pending]');
+  assert.equal(await page.locator('tr.data-row').count(), 1);
+  await page.click('[data-filter=all]');
+  await page.click('tr[data-pid=p1] .score-link');
+  assert.equal(await page.textContent('.score-main strong'), '78%');
+  assert.match(await page.textContent('.score-note'), /同轮配对 2\/3/);
+  assert.equal(await page.textContent('.text-diff-grid > :last-child .code-pane'), 'XYZ');
+  await page.click('[data-round="2"]');
+  assert.equal(await page.textContent('.text-diff-grid > :last-child .code-pane'), 'ABC');
+  await page.click('#btnSwapPair');
+  assert.equal(await page.getAttribute('[data-round="2"]','aria-pressed'), 'true');
+  await page.setViewportSize({width:340,height:800});
+  assert(await page.locator('#diffDetailContainer .table-wrap').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.setViewportSize({width:1390,height:860});
+  await page.click('#btnToBoard');
+  await page.evaluate(data => {
+    state.results = data;
+    state.roundHistory = {};
+    state.baselineId = state.sortKey = state.diffA = state.diffB = '';
+    renderAll();
+  }, results);
+}
+
+async function checkBlindGallery(page) {
+  await page.click('#btnToggleBlind');
+  assert(await page.isHidden('.kpis'));
+  assert.doesNotMatch(await page.innerText('#svgGalleryGrid'), /Demo|首字|tok\/s|图元|分 ·/);
+  const first = page.locator('#svgGalleryGrid .svg-card').first();
+  const chosen = await first.locator('.svg-stage').getAttribute('data-pid');
+  await first.locator('.btn-svg-pick').click();
+  await first.locator('.svg-stage').click();
+  assert(await page.isHidden('#btnSvgModalDownload'));
+  assert(await page.isHidden('#btnSvgModalCopy'));
+  assert.doesNotMatch(await page.innerText('#svgModalBody'), /Demo|首字|源码|tok\/s|图元/);
+  const image = await page.locator('#svgModalBody img').elementHandle();
+  await page.click('#svgModalBgChips [data-svg-bg=dark]');
+  assert(await image.evaluate(el => el.isConnected), 'background switch restarted animation');
+  await page.selectOption('#selSvgCompare', {index:1});
+  const compare = await page.inputValue('#selSvgCompare');
+  await page.click('#btnSvgNext');
+  assert.equal(await page.inputValue('#selSvgCompare'),compare);
+  assert.equal(await page.locator('#svgModalBody img').count(),2);
+  await page.keyboard.press('Escape');
+  await page.click('#btnRevealBlind');
+  assert.equal(await first.locator('.svg-stage').getAttribute('data-pid'), chosen);
+  assert.match(await first.innerText(), /作品 #A · ★ 喜欢/);
+  await page.selectOption('#selSvgSort','default');
+  assert.match(await page.locator('.svg-card').filter({has:page.locator('.svg-stage[data-pid="'+chosen+'"]')}).innerText(), /作品 #A · ★ 喜欢/);
+  assert(await page.isVisible('.kpis'));
+}
+
 async function checkTraceSamples(page) {
   const samples = await page.evaluate(async () => {
     const demo = { ...state.results.p0, expected_count: 310, probe_id: 'modeltrace_v6', mt_valid: true };
-    const a = { ...demo, output_text: '10 '.repeat(300) };
-    const b = { ...demo, output_text: '20 '.repeat(300) };
+    const sequence = start => Array.from({length:300}, (_,i)=>start+i%100);
+    const a = { ...demo, output_text: sequence(1).join(' ') };
+    const b = { ...demo, output_text: sequence(101).join(' ') };
     const invalid = { ...demo, output_text: '10 '.repeat(120) };
     const truncated = { ...b, fingerprint: { truncated: true } };
     const bad = { ...a, mt_valid: false };
-    const invalidScores = [invalid, truncated, bad].map(r => computeOverallSimilarity(r, b).text);
+    const constant = { ...demo, output_text:'10 '.repeat(300) };
+    const repeated = { ...demo, output_text:'4 2 10 '.repeat(100) };
+    const invalidScores = [invalid, truncated, bad, constant, repeated].map(r => computeOverallSimilarity(r, b).text);
     const disjoint = computeOverallSimilarity(a, b).text;
-    const identicalDistribution = computeOverallSimilarity(a, { ...a, output_text: '10 '.repeat(220) }).text;
+    const identicalDistribution = computeOverallSimilarity(a, { ...a, output_text: sequence(1).reverse().join(' ') }).text;
     const active = state.results.p0, rounds = state.roundHistory.p0;
     state.roundHistory.p0 = [a, a, b, invalid, truncated, bad];
     const pooled = state.results.p0 = aggregateRounds(state.roundHistory.p0);
@@ -119,7 +205,7 @@ async function checkTraceSamples(page) {
     return { invalidScores, pair, self, partial, empty, rejection, disjoint, identicalDistribution, used:trace.items.length,
       duplicates:trace.duplicateRounds, invalid:trace.invalidRounds, short:trace.droppedRounds };
   });
-  assert.deepEqual(samples.invalidScores, [null, null, null]);
+  assert.deepEqual(samples.invalidScores, [null, null, null, null, null]);
   assert.equal(samples.disjoint, 0);
   assert.equal(samples.identicalDistribution, 100);
   assert.equal(samples.pair.combined, null);
@@ -181,6 +267,7 @@ async function check(page) {
   assert.equal(await count('#diffDetailContainer .unchanged:visible'), 0);
   assert(await count('#diffDetailContainer .different:visible'));
   await tab('overview');
+  await checkScoreDetails(page);
   await page.keyboard.press('/');
   assert(await page.evaluate(() => document.activeElement.id === 'inpSearch'));
   await page.fill('#inpSearch', 'Demo 23');
@@ -230,6 +317,7 @@ async function check(page) {
   const css = '#svgGalleryGrid .svg-stage[data-pid=p1] img';
   await checkMotion(smil, true);
   await checkMotion(css, true);
+  await checkBlindGallery(page);
   await page.click('#btnSvgMotion');
   await checkMotion(smil, false);
   await checkMotion(css, false);

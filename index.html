@@ -108,6 +108,10 @@
     .brand-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent); }
     .brand-icon .icon { width: 24px; height: 24px; stroke-width: 2.6; }
     .brand h1 { font-size: 19px; font-weight: 700; letter-spacing: -.4px; white-space: nowrap; }
+    .github-badge { border:1px solid var(--border); border-radius:999px; padding:5px 8px; color:var(--text-muted); font-size:11px; white-space:nowrap; }
+    .github-badge:hover,.github-badge:focus-visible { color:var(--text); border-color:var(--accent); }
+    .github-badge:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    @media(max-width:420px) { .github-badge { padding:5px; font-size:10px; } }
     .resources { display: flex; align-items: center; gap: 20px; margin-inline: 8px 14px; padding-left: 20px; border-left: 1px solid var(--border); }
     .resource {
       --tint: var(--accent); position: relative; height: 32px; padding: 0 13px 0 10px; font-weight: 550;
@@ -233,10 +237,35 @@
     }
     .progress-rail { height: 5px; background: var(--bg-input); border-radius: 99px; overflow: hidden; }
     .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width .25s ease; }
+    #batchSummary { padding: 10px 14px; border-top: 1px solid var(--border-soft); display: flex; align-items: center; gap: 9px; color: var(--accent); background: var(--accent-soft); font-size: 12px; }
+    #batchSummary.warning { color: var(--amber); background: var(--amber-soft); }
+    #batchSummary span { flex: 1; white-space: pre-line; }
+    #batchSummary button { margin-left: auto; width: 24px; height: 24px; font-size: 17px; color: inherit; }
 
     /* Test summary and navigation */
     .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-block: 15px; }
-    .kpi { padding: 0 clamp(14px, 1.7vw, 28px); min-width: 0; }
+    .kpi { padding: 0 clamp(14px, 1.7vw, 28px); min-width: 0; background: transparent; border: 0; text-align: left; position: relative; --tint: var(--accent); }
+    .kpi:nth-child(2) { --tint: var(--amber); }
+    .kpi:nth-child(4) { --tint: var(--blue); }
+    .kpi:nth-child(5) { --tint: var(--purple); }
+    .kpis .kpi:hover, .kpis .kpi:focus-visible { background: color-mix(in srgb,var(--tint) 7%,var(--bg-elev)); }
+    .kpis .kpi:focus-visible { outline-offset: -2px; }
+    .kpi::after { position: absolute; content: ""; bottom: 0; left: 12px; right: 12px; height: 2px; background: var(--tint); opacity: 0; }
+    .kpi.current::after, .kpi:hover::after { opacity: 1; }
+    #rankScope { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; color: var(--text-dim); font-size: 12px; }
+    #rankScope label { display: flex; gap: 6px; align-items: center; }
+    #selRankScope { color: var(--accent); max-width: 100%; }
+    .board tr.reference td { background: color-mix(in srgb, var(--accent) 4%, var(--bg-elev)); }
+    .board tr.reference td:first-child { box-shadow: inset 3px 0 var(--accent); }
+    .board tr.outside-group .prov-sub { color: var(--amber); }
+    .board .table-wrap { scroll-padding-top: 44px; }
+    #filterChips [data-filter=fail].active { color: var(--red); }
+    .board-tools .search { flex: 1 1 175px; max-width: 300px; }
+    .board-tools .search input { width: 100%; min-width: 0; }
+    @media (max-width: 540px) {
+      .board-tools #filterChips, .board-tools .search { width: 100%; max-width: none; }
+      #filterChips button { flex: 1; }
+    }
     .kpi + .kpi { border-left: 1px solid var(--border); }
     .kpi-top { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-dim); }
     .kpi-top .icon { color: var(--accent); }
@@ -392,10 +421,44 @@
     .matrix-legend { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; color: var(--text-dim); font-size: 11px; }
     .matrix-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; background: var(--tone); border-radius: 2px; margin-right: 5px; }
     #diffCard { scroll-margin-top: 12px; }
+    .score-link::after { content: "↗"; font-size: 12px; }
+    .board .score-link, .board .pill, .round-picker .btn { white-space: normal; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+    .score-link:hover { border-color: currentColor; }
+    #diffScoreBadges { margin-left: auto; }
+    #diffScoreBadges:empty { display: none; }
+    .diff-toolbar select { min-width: 0; max-width: 36%; }
+    .score-sheet { padding: 16px 18px 0; }
+    .score-overview { display: grid; grid-template-columns: .8fr 1fr 1fr; align-items: center; gap: 24px; font-size: 12px; color: var(--text-dim); }
+    .score-main strong { display: block; font-size: 24px; color: var(--tone); }
+    .score-meter { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px; font-size: 12px; color: var(--text-dim); }
+    .score-meter b { color: var(--tint); font: 700 14px var(--mono); }
+    .score-meter div { grid-column: 1/-1; height: 6px; border-radius: 5px; background: var(--border-soft); }
+    .score-meter i { display: block; height: 100%; background: var(--tint); border-radius: inherit; }
+    .score-note, .evidence-note { font-size: 12px; color: var(--text-muted); margin-top: 7px; }
+    .round-picker, .evidence-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .round-picker [aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+    .evidence-note { justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border-soft); color: var(--text-dim); }
+    .evidence-note span { text-decoration: underline dotted var(--text-muted); text-underline-offset: 4px; cursor: help; }
+    .field-score { display: block; font: 11px/1.45 var(--mono); color: var(--text-muted); white-space: nowrap; }
+    .field-key { color: var(--accent); font-size: 10px; margin-left: 6px; }
+    @media (max-width: 620px) {
+      .score-sheet { padding: 12px 12px 0; }
+      .score-overview { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .score-main { grid-column: 1/-1; display: flex; align-items: center; gap: 12px; }
+      #diffDetailContainer table, #diffDetailContainer tbody { display: block; width: 100%; }
+      #diffDetailContainer thead { display: none; }
+      #diffDetailContainer tr { display: grid; grid-template-columns: 1fr 1fr; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }
+      #diffDetailContainer td { padding: 3px; border: 0; }
+      #diffDetailContainer td:last-child { grid-area: 1/2; text-align: right; }
+      .field-score { display: inline; margin-left: 6px; }
+      #diffDetailContainer td:nth-child(2)::before { content: "A  "; color: var(--accent); }
+      #diffDetailContainer td:nth-child(3)::before { content: "B  "; color: var(--purple); }
+      #diffCard.diff-only tr.unchanged { display: none; }
+    }
     .diff-toolbar label { font-weight: 700; color: var(--accent); }
     .diff-toolbar label:last-of-type { color: var(--purple); }
     .diff-filter { color: var(--text-dim); font-size: 12px; cursor: pointer; }
-    #diffDetailContainer table { min-width: 620px; table-layout: fixed; }
+    #diffDetailContainer table { table-layout: fixed; }
     #diffDetailContainer th { text-transform: none; overflow: hidden; text-overflow: ellipsis; }
     .diff-only tr.unchanged, .no-field-diff { display: none; }
     .diff-only:not(:has(.different)) .no-field-diff { display: block; color: var(--text-muted); padding: 12px; text-align: center; }
@@ -449,8 +512,21 @@
     .svg-meta-row > span:has(button) { margin-left: auto; }
     .svg-stage-err { max-height: 100%; overflow: auto; }
     .svg-gallery-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 14px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 14px;
     }
+    .svg-gallery-grid > .svg-card:only-child { width: min(100%, 720px); justify-self: center; }
+    .svg-gallery-grid .svg-card-foot { flex: 1; justify-content: space-between; padding: 12px; gap: 10px; }
+    .svg-rubric { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 12px; }
+    .svg-rubric .score-meter b { font-size: 12px; }
+    .svg-rubric .score-meter div { height: 4px; }
+    .svg-lightbox-grid:not(.two-col) > div { width: min(100%, max(440px, 82dvh)); margin-inline: auto; }
+    .svg-card .svg-meta-row .btn-svg-zoom { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+    .svg-card .svg-meta-row .btn-svg-zoom:hover { border-color: currentColor; }
+    .svg-card .svg-meta-row .btn-svg-pick[aria-pressed=true] { color: var(--amber); background: var(--amber-soft); border-color: currentColor; }
+    .svg-card:has(.btn-svg-pick[aria-pressed=true]) { border-color: var(--amber); }
+    .svg-card .blind-actions { display: flex; justify-content: space-between; gap: 8px; }
+    .workspace.blind-view .kpis, .workspace.blind-view #rankScope, .workspace.blind-view #selSvgSort,
+    .workspace.blind-view .history-actions, .workspace.blind-view .history-banner { display: none; }
     .svg-card {
       background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius);
       overflow: hidden; display: flex; flex-direction: column; transition: border-color .14s ease, transform .14s ease;
@@ -797,9 +873,11 @@
       .progress-bar-wrap { padding: 12px 16px; background: var(--accent-soft); }
       .progress-info > span:last-child { flex: 1; }
       .kpis { border: 0; padding: 0; background: transparent; gap: 12px; }
-      .kpi, .kpi + .kpi { border-radius: var(--radius); padding: 15px clamp(12px,1.15vw,20px); border: 1px solid var(--border); background: var(--bg-elev); }
+      .kpi, .kpi + .kpi { border-radius: var(--radius); padding: 14px clamp(12px,1.15vw,20px); border: 1px solid var(--border); background: linear-gradient(120deg,color-mix(in srgb,var(--tint) 6%,var(--bg-elev)),var(--bg-elev) 80%); }
       .kpi-top { font-size: 13px; }
-      .kpi-top .icon { width: 19px; height: 19px; }
+      .kpi-top .icon { width: 23px; height: 23px; padding: 3px; border-radius: 6px; background: color-mix(in srgb,var(--tint) 12%,transparent); }
+      .kpi:not(:first-child) .kpi-top::after { content: "↗"; color: var(--text-muted); margin-left: auto; font-size: 14px; }
+      .kpi:hover .kpi-top::after { color: var(--tint); }
       .kpi-val { margin-block: 6px 3px; font-size: clamp(20px,1.65vw,28px); }
       .tabs { margin-top: 10px; }
       .board .table-wrap { max-height: max(420px, calc(100dvh - 390px)); }
@@ -1105,6 +1183,11 @@
         </div>
         <div class="progress-rail"><div class="progress-fill" id="progressFill"></div></div>
       </div>
+      <div id="batchSummary" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+        <span id="batchResultText" role="status"></span>
+        <button class="btn ghost square" id="dismissBatchSummary" aria-label="关闭本次测试摘要">×</button>
+      </div>
     </section>
 
     </aside>
@@ -1115,32 +1198,37 @@
       <button class="btn sm primary" id="btnBackToCurrent">返回当前结果</button>
     </div>
 
+    <div id="rankScope" hidden>
+      <label for="selRankScope"><svg class="icon"><use href="#i-layers"/></svg>排名范围</label>
+      <select class="btn sm" id="selRankScope"></select>
+      <span>速度指标、名次和图表仅统计同组结果</span>
+    </div>
     <section class="kpis" aria-label="测速摘要">
-      <div class="kpi">
+      <button class="kpi" data-kpi="availability" title="查看失败厂商，有失败时优先显示">
         <div class="kpi-top"><svg class="icon"><use href="#i-check"/></svg>可用率<span class="mono" id="kpiTestedCount">0/0</span></div>
         <div class="kpi-val mono" id="kpiAvail">–</div>
         <div class="kpi-sub" id="kpiAvailSub">等待测试</div>
-      </div>
-      <div class="kpi">
+      </button>
+      <button class="kpi" data-kpi="ttft_ms" title="按首字延迟从快到慢排序">
         <div class="kpi-top"><svg class="icon"><use href="#i-flash"/></svg>最快首字 <span>TTFT</span></div>
         <div class="kpi-val mono" id="kpiBestTtft">–</div>
         <div class="kpi-sub" id="kpiBestTtftName"></div>
-      </div>
-      <div class="kpi">
+      </button>
+      <button class="kpi" data-kpi="output_tps" title="按输出速度从高到低排序">
         <div class="kpi-top"><svg class="icon"><use href="#i-pulse"/></svg>最高输出 <span>TPS</span></div>
         <div class="kpi-val mono" id="kpiBestTps">–</div>
         <div class="kpi-sub" id="kpiBestTpsName"></div>
-      </div>
-      <div class="kpi">
+      </button>
+      <button class="kpi" data-kpi="total_ms" title="按总耗时从短到长排序">
         <div class="kpi-top"><svg class="icon"><use href="#i-clock"/></svg>最短总耗时</div>
         <div class="kpi-val mono" id="kpiBestTotal">–</div>
         <div class="kpi-sub" id="kpiBestTotalName"></div>
-      </div>
-      <div class="kpi">
+      </button>
+      <button class="kpi" data-kpi="fingerprint" title="查看协议分组、相似度和模型归因">
         <div class="kpi-top"><svg class="icon"><use href="#i-scan"/></svg>协议指纹</div>
         <div class="kpi-val mono" id="kpiFpSummary">–</div>
         <div class="kpi-sub" id="kpiFpSub"></div>
-      </div>
+      </button>
     </section>
 
     <nav class="tabs" aria-label="结果视图">
@@ -1164,6 +1252,7 @@
             <button class="fchip active" data-filter="all" aria-pressed="true">全部 <span id="countAll"></span></button>
             <button class="fchip" data-filter="ok" aria-pressed="false">可用 <span id="countOk"></span></button>
             <button class="fchip" data-filter="fail" aria-pressed="false">失败 <span id="countFail"></span></button>
+            <button class="fchip" data-filter="pending" aria-pressed="false">未测 <span id="countPending"></span></button>
           </div>
           <label class="with-icon search"><svg class="icon"><use href="#i-search"/></svg><input id="inpSearch" class="search-input" type="search" aria-label="搜索厂商、模型或地址" placeholder="搜索厂商、模型或地址" aria-keyshortcuts="/" /><kbd aria-hidden="true">/</kbd></label>
           <div class="actions bulk">
@@ -1196,9 +1285,9 @@
       </div>
 
       <!-- Charts -->
+      <div id="chartWarningBar" style="padding:0 4px 10px;font-size:12px;color:var(--text-dim);display:none;"></div>
       <div class="charts-grid">
         <div class="card">
-          <div class="chart-body" style="padding-bottom:0;font-size:11px;color:var(--text-dim);display:none;" id="chartWarningBar"></div>
           <div class="card-head">
             <div class="card-title">延迟分布</div>
             <div style="font-size:11px;color:var(--text-dim);">
@@ -1240,11 +1329,12 @@
               <button class="fchip" data-svg-bg="dark">深底</button>
               <button class="fchip" data-svg-bg="checker">棋盘</button>
             </div>
-            <select id="selSvgSort" aria-label="作品排序" class="btn sm" title="动图按结构 65 分、动画 35 分评分，静态作品按结构 100 分评分">
+            <select id="selSvgSort" aria-label="作品排序" class="btn sm" title="动图 SVG 代码结构参考分，最高 73 分。">
               <option value="score">作品评分优先</option>
               <option value="total_ms">总耗时最短</option>
               <option value="ttft_ms">首字最快</option>
               <option value="default">厂商顺序</option>
+              <option value="revealed" id="revealedOrder" hidden>按盲测编号</option>
             </select>
             <button class="btn sm" id="btnSvgMotion" aria-pressed="false" title="只播放屏幕内的作品，滚出屏幕后恢复为静态缩略图">播放动画</button>
             <label class="svg-sandbox-toggle" id="lblSvgAllowScript" title="默认使用安全的 &lt;img&gt; 预览（可播 SMIL/CSS 动画，剥离 &lt;script&gt;）；仅当本次页面手动开启后，使用严格隔离的 sandbox iframe（无同源权限、禁外链）播放 JS/交互动画。">
@@ -1266,7 +1356,7 @@
             <span>系统已开启「减少动态效果」，默认关闭自动播放。可手动播放，部分作品仍会遵循系统设置。</span>
           </div>
           <div id="blindModeBanner" class="blind-banner" style="display:none;">
-            <span><b>盲测中</b> · 已隐藏厂商和模型，并打乱作品顺序。</span>
+            <span><b>盲测中</b> · 选出喜欢的作品，揭晓后保留编号和选择。</span>
             <button class="btn sm primary" id="btnRevealBlind">揭晓厂商</button>
           </div>
           <div class="svg-gallery-grid" id="svgGalleryGrid">
@@ -1318,9 +1408,9 @@
       <div class="card">
         <div class="card-head">
           <div class="card-title"><svg class="icon"><use href="#i-chart"/></svg>相似度矩阵<span id="matrixCount" class="pill"></span></div>
-          <div class="matrix-legend"><span class="match-high">≥ 85%</span><span class="match-good">70–84%</span><span class="match-mid">50–69%</span><span class="match-low">&lt; 50%</span><span class="match-neutral">弱指纹或不可比</span></div>
+          <div class="matrix-legend"><span class="match-high">≥ 85%</span><span class="match-good">70–84%</span><span class="match-mid">50–69%</span><span class="match-low">&lt; 50%</span><span class="match-neutral">弱指纹或不可比</span>* 轮次不全</div>
         </div>
-        <div class="sub-val" style="padding:0 14px 10px;line-height:1.65">同探针综合分由协议 55% 和正文 45% 组成，取最后成功轮。至少两项可比才计分，包括实返模型、响应 ID 样式、输出 ID 前缀、事件序列。ModelTrace 单列协议，数字分布按有效轮次合并。相似度不能证明模型身份。</div>
+        <div class="sub-val" style="padding:0 14px 10px;line-height:1.65">点击分数查看逐轮证据。普通探针按协议 55% 和正文 45% 计算同轮均值，ModelTrace 单列协议。相似度无法证明模型身份。</div>
         <div class="table-wrap" id="matrixContainer">
           <div class="empty-state">完成至少 2 个厂商的测试后生成矩阵</div>
         </div>
@@ -1328,17 +1418,18 @@
 
       <div class="card" id="diffCard">
         <div class="card-head">
-          <div class="card-title"><svg class="icon"><use href="#i-scan"/></svg>逐项比对</div>
+          <div class="card-title"><svg class="icon"><use href="#i-scan"/></svg>评分明细</div>
           <div class="actions">
             <label class="diff-filter"><input type="checkbox" id="diffOnly"> 仅显示差异字段</label>
-            <button class="btn sm ghost" id="btnToMatrix">返回矩阵 ↑</button>
+            <button class="btn sm ghost" id="btnToMatrix">查看矩阵 ↑</button>
+            <button class="btn sm" id="btnToBoard">返回榜单</button>
           </div>
         </div>
         <div class="diff-toolbar">
           <label for="selDiffA">A</label><select id="selDiffA"></select>
           <button class="btn sm" id="btnSwapPair" title="交换两家厂商" aria-label="交换两家厂商">⇄</button>
           <label for="selDiffB">B</label><select id="selDiffB"></select>
-          <span id="diffScoreBadges" style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;"></span>
+          <span id="diffScoreBadges" role="status"></span>
         </div>
         <div id="diffDetailContainer">
           <div class="empty-state">选择两个已完成测试的厂商即可并排比对</div>
@@ -1688,6 +1779,7 @@
       searchQuery: "",
       sortKey: null,
       sortDir: "asc",
+      rankScope: "",
       baselineId: "",
       diffA: "",
       diffB: "",
@@ -1720,6 +1812,8 @@
       svgPlaying: !reducedMotion.matches,
       svgBlind: false,
       svgBlindOrder: [],
+      svgPicks: new Set(),
+      svgRevealed: false,
       svgModalPid: null,
       svgComparePid: "",
       tickTimer: null,
@@ -1935,8 +2029,8 @@
 
     function getSvgScoreTooltip(meta) {
       const bd = formatSvgScoreBreakdown(meta);
-      const base = meta.score_version !== 2 ? "旧版评分，未区分动图和静态要求"
-        : meta.require_animation ? "动图 · 结构 65 分 / 动画 35 分（有效 15、无限循环 10、额外目标每个 5，最多 10）"
+      const base = meta.score_version !== 3 ? "旧版评分，未区分动图和静态要求"
+        : meta.require_animation ? "Animated SVG code structure reference, capped at 73 points"
         : "静态 · 结构 100 分";
       return [base, bd, "根据 SVG 代码估算，画面质量和动作是否正确请查看预览。"].filter(Boolean).join("\n");
     }
@@ -1975,7 +2069,7 @@
     function readSvgMeta(r) {
       if (!r || !r.ok) return null;
       const saved = r.fingerprint?.svg_meta;
-      if (saved) return saved.score_version === 2 ? saved : { ...saved, tier: `旧版 · ${saved.tier}` };
+      if (saved) return saved.score_version === 3 ? saved : { ...saved, tier: `旧版 · ${saved.tier}` };
       if (isPelicanProbe(r.probe_id) || /<svg\b/i.test(r.output_text || "")) {
         const extracted = resultSvg(r);
         const hasOpen = /<svg\b|<svg:svg\b|&lt;\s*(?:svg:)?svg\b/i.test(r.output_text || "");
@@ -2026,6 +2120,8 @@
       const returnToNav = nav.getBoundingClientRect().top < 0;
       if (matrixView?.frame != null) cancelMatrixRender();
       state.activeTab = tabName;
+      document.querySelector(".workspace").classList.toggle("blind-view", state.svgBlind && tabName === "svg");
+      markKpi();
       document.querySelectorAll(".tab-btn").forEach(b => {
         const active = b.dataset.tab === tabName;
         b.classList.toggle("active", active);
@@ -2056,6 +2152,8 @@
             label,
             savedAt: now.toISOString(),
             preset: state.activePreset,
+            baselineId: getBaselineId(),
+            rankScope: state.rankScope,
             // Completed rounds are immutable. Runs replace the provider entry.
             results: { ...state.results },
             roundHistory: { ...state.roundHistory },
@@ -2067,7 +2165,7 @@
         const persistedRounds = current.roundHistory;
         const payload = {
           modelOverrides: state.modelOverrides,
-          baselineId: state.baselineId,
+          baselineId: current.baselineId,
           activePreset: state.activePreset,
           results: persistedResults,
           roundHistory: persistedRounds,
@@ -2118,6 +2216,16 @@
       } catch {}
     }
 
+    async function refreshLegacySvgScores() {
+      const seen=new WeakSet(), tasks=[];
+      const visit=x=>{if(!x||typeof x!=="object"||seen.has(x))return;seen.add(x);if(Array.isArray(x)){x.forEach(visit);return;}
+        if(x.probe_id==="pelican_svg"&&typeof x.output_text==="string"&&x.fingerprint?.svg_meta?.score_version!==3)tasks.push(x);
+        for(const [k,v] of Object.entries(x))if(k!=="output_text")visit(v);};
+      visit(state.results);visit(state.roundHistory);visit(state.history);let i=0;
+      const worker=async()=>{while(i<tasks.length){const x=tasks[i++];try{const r=await fetch("/api/svg/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({output_text:x.output_text,require_animation:!!x.fingerprint.svg_meta.require_animation})});const d=await r.json();if(r.ok&&d.ok)x.fingerprint.svg_meta=d.svg_meta;}catch{}}};
+      await Promise.all([worker(),worker()]);if(tasks.length){saveStateToStorage(true);renderAll();}
+    }
+
     function restoreStateFromStorage() {
       try {
         const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -2139,9 +2247,15 @@
       if (!snapshot) return;
       // Keep the live results available even if storage is full or inaccessible.
       if (!state.currentSnapshot) {
-        state.currentSnapshot = { results: state.results, roundHistory: state.roundHistory, savedAt: state.savedAt };
+        state.currentSnapshot = { results: state.results, roundHistory: state.roundHistory, savedAt: state.savedAt,
+          baselineId: state.baselineId, rankScope: state.rankScope };
       }
       state.results = snapshot.results;
+      $("batchSummary").hidden = true;
+      resetBlindSession();
+      state.rankScope = snapshot.rankScope || "";
+      state.baselineId = snapshot.baselineId || "";
+      state.diffA = state.diffB = "";
       state.roundHistory = snapshot.roundHistory || {};
       state.savedAt = snapshot.savedAt;
       if (id === "current") state.currentSnapshot = null;
@@ -2323,6 +2437,13 @@
       return ((0.45 * g2 + 0.40 * g3) / 0.85) * (0.85 + 0.15 * lr);
     }
     let numberCache = new WeakMap();
+    // Match the server's admission check when reading older snapshots.
+    function isRepeatingSample(numbers) {
+      for (let period = 1; period <= 8; period++) {
+        if (numbers.every((n, i) => i < period || n === numbers[i - period])) return true;
+      }
+      return false;
+    }
     function modelTraceRounds(latest) {
       const history = state.results[latest.provider_id] === latest ? state.roundHistory[latest.provider_id] : null;
       const rounds = (history || []).filter(r => r?.ok && r.probe_id === "modeltrace_v6");
@@ -2347,6 +2468,11 @@
         if (numbers.length < minCount) {
           droppedRounds++;
           invalidReasons.push(`有效数字不足 (${numbers.length}/${minCount})`);
+          continue;
+        }
+        if (isRepeatingSample(numbers)) {
+          invalidRounds++;
+          invalidReasons.push("常量或短周期重复序列");
           continue;
         }
         const sequence = numbers.join(",");
@@ -2381,33 +2507,36 @@
       protocolFeatures.set(result, data);
       return data;
     }
-    function computeProtocolSimilarityDetail(r1, r2) {
+    function computeProtocolSimilarityDetail(r1, r2, fields = null) {
       const a = protocolFor(r1), b = protocolFor(r2);
       let score = 0, total = 0, shared = 0, strongWeight = 0, strongFields = 0;
       // Unilateral fields can lower similarity, but never increase confidence.
-      function measure(left, right, weight, strong, compare = (x, y) => Number(x === y)) {
+      function measure(key, weight, strong, compare = (x, y) => Number(x === y)) {
+        const left = a[key], right = b[key];
         const present = v => v instanceof Set ? v.size > 0 : v != null;
         const l = present(left), r = present(right);
         if (l || r) total += weight;
+        const points = l && r ? weight * compare(left, right) : 0;
+        if (fields && (l || r)) fields[key] = { weight, points, strong, missing: !l || !r };
         if (!l || !r) return;
         shared += weight;
         strongWeight += strong;
         if (strong) strongFields++;
-        score += weight * compare(left, right);
+        score += points;
       }
-      measure(a.model, b.model, 25, 25, (x, y) => x === y ? 1 : isDatedModelAlias(x, y) ? 18 / 25 : 0);
-      measure(a.id, b.id, 18, 18, (x, y) => x === y ? 1 : x.split("_")[0] === y.split("_")[0] ? 0.5 : 0);
-      measure(a.prefixes, b.prefixes, 12, 12, jaccardSet);
-      measure(a.events, b.events, 20, 10, (x, y) => {
+      measure("model", 25, 25, (x, y) => x === y ? 1 : isDatedModelAlias(x, y) ? 18 / 25 : 0);
+      measure("id", 18, 18, (x, y) => x === y ? 1 : x.split("_")[0] === y.split("_")[0] ? 0.5 : 0);
+      measure("prefixes", 12, 12, jaccardSet);
+      measure("events", 20, 10, (x, y) => {
         const overlap = jaccardSet(x, y);
         return a.transitions.size || b.transitions.size ? (overlap + jaccardSet(a.transitions, b.transitions)) / 2 : overlap;
       });
-      measure(a.usage, b.usage, 9, 0, jaccardSet);
-      measure(a.reasoning, b.reasoning, 6, 0);
-      measure(a.protocol, b.protocol, 5, 0);
-      measure(a.gateway, b.gateway, 5, 0);
+      measure("usage", 9, 0, jaccardSet);
+      measure("reasoning", 6, 0);
+      measure("protocol", 5, 0);
+      measure("gateway", 5, 0);
       const confidence = strongFields < 2 ? "low" : strongWeight >= 35 ? "high" : "medium";
-      return { score: shared ? score / total : null, confidence, strongWeight, shared };
+      return { score: shared ? score / total : null, confidence, strongFields, total, shared };
     }
     // The matrix is symmetric. Share comparisons with sorting, the baseline and the inspector.
     let similarityCache = new WeakMap();
@@ -2421,10 +2550,43 @@
       return score;
     }
 
-    function compareResults(r1, r2) {
+    function recordedRounds(result) {
+      const history = state.results[result.provider_id] === result && state.roundHistory[result.provider_id];
+      return history?.length ? history : [result];
+    }
+
+    function compareResults(a, b) {
+      const left = recordedRounds(a), right = recordedRounds(b);
+      const planned = Math.max(left.length, right.length, a.total_rounds || 1, b.total_rounds || 1);
+      if (planned <= 1 || !a.probe_id || a.probe_id !== b.probe_id || a.probe_id === "modeltrace_v6" || getSvgMeta(a) || getSvgMeta(b)) {
+        return comparePair(a, b);
+      }
+      // Compare the same round numbers. Never borrow the last output to fill a missing round.
+      const pairs = [];
+      for (let i = 0; i < Math.min(left.length, right.length); i++) {
+        if (!left[i]?.ok || !right[i]?.ok) continue;
+        pairs.push({ round: i + 1, ...comparePair(left[i], right[i]) });
+      }
+      const mean = key => pairs.length && pairs.every(p => p[key] != null)
+        ? Math.round(pairs.reduce((sum, p) => sum + p[key], 0) * 100 / pairs.length) : null;
+      const weak = pairs.some(p => p.protoConfidence === "low");
+      const invalid = pairs.find(p => p.combined == null);
+      const truncated = [a, b].some(r => r.truncated || r.fingerprint?.truncated || r.round_summary?.has_truncated);
+      const missing = [a, b].some(r => (r.rounds_count || 1) > recordedRounds(r).length);
+      const blocked = missing ? "缺少逐轮记录" : truncated ? "输出截断 · 不可比" : !pairs.length ? "无共同成功轮次" : "";
+      return {
+        pairs, planned, proto: mean("protocolRatio"), text: mean("textRatio"),
+        protoConfidence: weak || !pairs.length ? "low" : pairs.every(p => p.protoConfidence === "high") ? "high" : "medium",
+        incompatible: Boolean(blocked || invalid?.incompatible), metricLabel: blocked || invalid?.metricLabel || "同轮均值",
+        combined: blocked || invalid ? null : mean("combinedRatio"),
+      };
+    }
+
+    function comparePair(r1, r2) {
       const pd = computeProtocolSimilarityDetail(r1, r2);
       const base = { proto: pd.score == null ? null : Math.round(pd.score * 100), protoConfidence: pd.confidence,
-        shared: pd.shared, incompatible: false, text: null, combined: null };
+        protocolRatio: pd.score, strongFields: pd.strongFields, shared: pd.shared, total: pd.total,
+        incompatible: false, text: null, combined: null };
       const incompatible = metricLabel => ({ ...base, incompatible: true, metricLabel });
       if (!r1.probe_id || !r2.probe_id) return incompatible("缺少探针信息");
       if (r1.probe_id !== r2.probe_id) return incompatible("探针不同 · 不可比");
@@ -2448,8 +2610,13 @@
       const similarity = computeTextSimilarity(r1, r2);
       if (similarity == null) return incompatible("缺少有效正文");
       const text = Math.round(similarity * 100);
-      if (pd.confidence === "low") return { ...base, text, metricLabel: "协议证据不足" };
-      return { ...base, text, metricLabel: "输出文本", combined: Math.round((0.55 * pd.score + 0.45 * similarity) * 100) };
+      if (pd.confidence === "low") return { ...base, text, textRatio: similarity, metricLabel: "协议证据不足" };
+      const combinedRatio = 0.55 * pd.score + 0.45 * similarity;
+      return { ...base, text, textRatio: similarity, combinedRatio, metricLabel: "输出文本", combined: Math.round(combinedRatio * 100) };
+    }
+
+    function pairCoverage(sim) {
+      return sim.pairs ? `同轮配对 ${sim.pairs.length}/${sim.planned}` : "";
     }
 
     function protocolLabel(sim) {
@@ -2481,8 +2648,10 @@
     }
 
     function getBaselineId() {
-      if (state.baselineId && (state.results[state.baselineId] || state.providers.some(p => p.id === state.baselineId))) return state.baselineId;
-      const oks = Object.values(state.results).filter(r => r.ok);
+      const pinned = state.results[state.baselineId];
+      if (state.baselineId && (!state.rankScope || (pinned?.ok && rankGroup(pinned) === state.rankScope)) &&
+          (pinned || state.providers.some(p => p.id === state.baselineId))) return state.baselineId;
+      const oks = rankingResults();
       if (!oks.length) return state.providers.find(p => p.id === "codex-official")?.id || "";
       const official = oks.find(r => r.provider_id === "codex-official");
       if (official) return official.provider_id;
@@ -3243,7 +3412,7 @@
       const tokenSources = [...new Set(oks.map(r => r.metrics?.token_source || "").filter(Boolean))];
       const tpsMethods = [...new Set(oks.map(r => r.metrics?.tps_method || "").filter(Boolean))];
       const fakeStreamRounds = oks.filter(r => Boolean(r.metrics?.fake_stream)).length;
-      const truncatedRounds = oks.filter(r => Boolean(r.fingerprint?.truncated)).length;
+      const truncatedRounds = oks.filter(r => r.truncated || r.fingerprint?.truncated).length;
       const modelsDisagree = returnedModels.length > 1 && returnedModels.some(m => !isSameModelOrDatedAlias(returnedModels[0], m));
       latest.round_summary = {
         returned_models: returnedModels,
@@ -3310,19 +3479,21 @@
       const sumVisTok = oks.reduce((s, r) => s + (r.metrics.visible_tokens ?? r.metrics.output_tokens ?? 0), 0);
       const sumTotalS = Math.max(0.001, oks.reduce((s, r) => s + (r.metrics.total_ms || 0), 0) / 1000.0);
       const sumTtfbGenS = Math.max(0.001, oks.reduce((s, r) => s + Math.max(1.0, (r.metrics.total_ms || 0) - (r.metrics.ttfb_ms || 0)), 0) / 1000.0);
-      const sumDecodeS = Math.max(0.001, oks.reduce((s, r) => s + Math.max(1.0, r.metrics.decode_span_ms || 0), 0) / 1000.0);
-      const sumVisS = Math.max(0.001, oks.reduce((s, r) => s + Math.max(1.0, r.metrics.visible_span_ms || r.metrics.decode_span_ms || 0), 0) / 1000.0);
+      const sumDecodeS = oks.reduce((s, r) => s + (r.metrics.decode_span_ms || 0), 0) / 1000;
+      const sumVisS = oks.reduce((s, r) => s + (r.metrics.visible_span_ms || 0), 0) / 1000;
+      const exact = oks.every(r => r.metrics.tps_method === "exact_decode");
+      const needsFallback = oks.some(r => endToEndOnly(r) || !(r.metrics.visible_span_ms > 0) || (exact && !(r.metrics.decode_span_ms > 0)));
       latest.metrics.e2e_tps = Math.round((sumOutTok / sumTotalS) * 100) / 100;
       latest.metrics.total_gen_tps = Math.round((sumOutTok / sumTtfbGenS) * 100) / 100;
-      if (latest.round_summary.has_fake_stream) {
+      if (needsFallback) {
         latest.metrics.output_tps = latest.metrics.e2e_tps;
         latest.metrics.visible_tps = Math.round((sumVisTok / sumTotalS) * 100) / 100;
-        latest.metrics.tps_method = "e2e_fake_stream";
+        latest.metrics.tps_method = latest.round_summary.has_fake_stream ? "e2e_fake_stream" : "e2e_short";
       } else if (oks.every(r => r.metrics.tps_method === "visible_decode" || r.metrics.tps_method === "visible_decode_streamed")) {
         latest.metrics.visible_tps = Math.round((sumVisTok / sumVisS) * 100) / 100;
         latest.metrics.output_tps = latest.metrics.visible_tps;
         if (latest.round_summary.has_mixed_tps_method) latest.metrics.tps_method = "visible_decode_mixed";
-      } else if (oks.every(r => r.metrics.tps_method === "exact_decode")) {
+      } else if (exact) {
         latest.metrics.output_tps = Math.round((sumOutTok / sumDecodeS) * 100) / 100;
         latest.metrics.visible_tps = Math.round((sumVisTok / sumVisS) * 100) / 100;
       } else {
@@ -3598,6 +3769,8 @@
         return;
       }
       viewSnapshot("current");
+      if (state.svgBlind || state.svgRevealed) resetBlindSession();
+      $("batchSummary").hidden = true;
       if (!isPartOfBatch && !hasActiveTests()) state.singleStartAt = performance.now();
       const runToken = Symbol(providerId);
       state.providerRunTokens[providerId] = runToken;
@@ -3649,6 +3822,7 @@
       const myRunId = ++state.batchRunId;
       state.running = true;
       state.runningPreset = state.activePreset || "";
+      state.rankScope = "";
       state.runningLabel = getCurrentRunLabel();
       state.batchStartAt = performance.now();
       state.batchTotal = providerIds.length;
@@ -3657,7 +3831,6 @@
       const concurrency = Math.max(1, Number($("selConcurrency").value || 1));
       const rounds = Math.max(1, Number($("selRounds").value || 1));
 
-      showToast(`已开始「${state.runningLabel}」（${providerIds.length} 家 · ${rounds} 轮 · 并发 ${concurrency === 99 ? "全" : concurrency}）`, "info", 2600);
       const queue = [...providerIds];
       queue.forEach(id => { state.liveState[id] = { status: "queued", stage: "排队中" }; });
       scheduleRender();
@@ -3678,9 +3851,15 @@
       state.runningPreset = "";
       state.runningLabel = "";
       saveStateToStorage(true);
-      if (finishedLabel) showToast(`「${finishedLabel}」已完成`, "success", 2400);
+      const countStatus = status => providerIds.filter(id => state.liveState[id]?.status === status).length;
+      const done = countStatus("done"), failed = countStatus("error"), skipped = providerIds.length - done - failed;
+      const summary = [`${done} 家可用`, failed && `${failed} 家失败`, skipped && `${skipped} 家中止`].filter(Boolean).join(" · ");
+      $("batchSummary").classList.toggle("warning", Boolean(failed || skipped));
+      $("batchResultText").textContent = `${finishedLabel} · ${fmtMs(performance.now() - state.batchStartAt)}\n${summary}`;
+      $("batchSummary").hidden = false;
       renderAll();
     }
+    $("dismissBatchSummary").addEventListener("click", () => { $("batchSummary").hidden = true; });
 
     function updateProgressBanner() {
       const active = hasActiveTests();
@@ -3762,18 +3941,55 @@
       return mt;
     }
 
-    function getDominantProbeInfo(oks) {
-      const counts = {};
+    function rankGroup(r) {
+      const svg = getSvgMeta(r);
+      if (svg) return svg.score_version === 3 ? (svg.require_animation ? "svg-motion" : "svg-static") : "svg-legacy";
+      if (r.probe_id === "custom") return "custom-" + (r.prompt_hash || "missing-" + r.provider_id);
+      return r.probe_id || "unknown";
+    }
+
+    function endToEndOnly(result) {
+      return result.metrics.fake_stream || result.metrics.tps_method === "e2e_short";
+    }
+
+    function throughputPool(oks) {
+      const decoded = oks.filter(r => !endToEndOnly(r));
+      return decoded.length ? decoded : oks;
+    }
+
+    function groupLabel(group) {
+      const names = { "svg-motion": "SVG 动画", "svg-static": "SVG 静态", "svg-legacy": "SVG 旧版", speed_fast: "极速测速",
+        fingerprint_std: "协议体检", modeltrace_v6: "ModelTrace", unknown: "未知探针" };
+      if (group.startsWith("custom-")) return group.startsWith("custom-missing-") ? "未记录提示词 · " + group.slice(15) : "自定义 · " + group.slice(7, 15);
+      return names[group] || group;
+    }
+
+    function rankingResults(oks = Object.values(state.results).filter(r => r.ok)) {
+      return state.rankScope ? oks.filter(r => rankGroup(r) === state.rankScope) : oks;
+    }
+
+    function syncRankGroups(oks) {
+      const groups = new Map();
       for (const r of oks) {
-        const pid = r.probe_id || "unknown";
-        counts[pid] = (counts[pid] || 0) + 1;
+        const key = rankGroup(r);
+        groups.set(key, (groups.get(key) || 0) + 1);
       }
-      const probeIds = Object.keys(counts);
-      const selectedProbe = $("selProbe")?.value || "";
-      const primaryProbe = (selectedProbe && counts[selectedProbe])
-        ? selectedProbe
-        : probeIds.sort((a, b) => counts[b] - counts[a])[0] || "";
-      return { probeIds, mixed: probeIds.length > 1, primaryProbe, counts };
+      if (groups.size < 2 || !groups.has(state.rankScope)) state.rankScope = "";
+      $("rankScope").hidden = groups.size < 2;
+      if (groups.size < 2) return;
+      if (!state.rankScope) {
+        const pinned = state.results[state.baselineId];
+        const active = state.viewingHistoryId === "current" ? $("selProbe").value : "";
+        const match = oks.find(r => r.probe_id === active);
+        state.rankScope = pinned?.ok ? rankGroup(pinned) : match ? rankGroup(match) : [...groups].sort((a, b) => b[1] - a[1])[0][0];
+      }
+      const select = $("selRankScope");
+      const options = Array.from(groups, ([id, n]) => `<option value="${esc(id)}">${esc(groupLabel(id))} · ${n} 家</option>`).join("");
+      if (select.dataset.options !== options) {
+        select.dataset.options = options;
+        select.innerHTML = options;
+      }
+      select.value = state.rankScope;
     }
 
     function renderKpis() {
@@ -3781,6 +3997,7 @@
       const tested = Object.values(state.results);
       const oks = tested.filter(r => r.ok);
       const fails = tested.filter(r => !r.ok);
+      syncRankGroups(oks);
       const credTotal = state.providers.filter(p => p.has_credential).length;
       const svgCount = state.providers.filter(p => getSvgMeta(state.results[p.id])?.has_svg).length;
       $("svgTabBadge").style.display = svgCount ? "inline-flex" : "none";
@@ -3789,6 +4006,7 @@
       setText($("countAll"), String(state.providers.length));
       setText($("countOk"), String(oks.length));
       setText($("countFail"), String(fails.length));
+      setText($("countPending"), String(state.providers.filter(p => !state.results[p.id]).length));
       $("failedCountText").textContent = String(fails.length);
       $("btnRetryFailed").style.display = fails.length && !hasActiveTests() && state.viewingHistoryId === "current" ? "inline-flex" : "none";
 
@@ -3806,24 +4024,21 @@
       }
 
       if (oks.length) {
-        const probeInfo = getDominantProbeInfo(oks);
-        const comparableOks = oks.filter(r => (r.probe_id || "unknown") === probeInfo.primaryProbe);
-        const mixNote = probeInfo.mixed ? ` · 仅计 ${probeInfo.primaryProbe}` : "";
+        const comparableOks = rankingResults(oks);
         const bestTtft = [...comparableOks].sort((a, b) => a.metrics.ttft_ms - b.metrics.ttft_ms)[0];
-        const streamOks = comparableOks.filter(r => !r.metrics.fake_stream);
-        const tpsPool = streamOks.length ? streamOks : comparableOks;
+        const tpsPool = throughputPool(comparableOks);
         const bestTps = [...tpsPool].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps)[0];
         const bestTot = [...comparableOks].sort((a, b) => a.metrics.total_ms - b.metrics.total_ms)[0];
         $("kpiBestTtft").textContent = fmtMs(bestTtft.metrics.ttft_ms);
-        $("kpiBestTtftName").textContent = `${bestTtft.provider_name}${(bestTtft.metrics.thinking_ms || 0) >= 200 ? ` (可见 ${fmtMs(bestTtft.metrics.first_text_ms)})` : ""}${mixNote}`;
+        $("kpiBestTtftName").textContent = `${bestTtft.provider_name}${(bestTtft.metrics.thinking_ms || 0) >= 200 ? ` (可见 ${fmtMs(bestTtft.metrics.first_text_ms)})` : ""}`;
         $("kpiBestTps").textContent = fmtTps(bestTps.metrics.output_tps);
         const tpsQual = [
-          bestTps.metrics.fake_stream ? "假流式" : "",
+          bestTps.metrics.fake_stream ? "假流式" : endToEndOnly(bestTps) ? "端到端" : "",
           bestTps.metrics.token_source !== "usage" ? "估算" : "",
         ].filter(Boolean).join("·");
-        $("kpiBestTpsName").textContent = `${bestTps.provider_name} (${bestTps.metrics.visible_tokens ?? bestTps.metrics.output_tokens} tok${tpsQual ? "·" + tpsQual : ""})${mixNote}`;
+        $("kpiBestTpsName").textContent = `${bestTps.provider_name} (${bestTps.metrics.visible_tokens ?? bestTps.metrics.output_tokens} tok${tpsQual ? "·" + tpsQual : ""})`;
         $("kpiBestTotal").textContent = fmtMs(bestTot.metrics.total_ms);
-        $("kpiBestTotalName").textContent = `${bestTot.provider_name}${mixNote}`;
+        $("kpiBestTotalName").textContent = bestTot.provider_name;
 
         const strongHashes = new Set(oks.filter(r => !isWeakFingerprint(r)).map(r => r.fingerprint?.protocol_hash).filter(Boolean));
         const weakCnt = oks.filter(isWeakFingerprint).length;
@@ -3834,7 +4049,7 @@
         const drift = oks.filter(r => r.model_match === "mismatch").length;
         const unknownModelCnt = oks.filter(r => r.model_match === "unknown").length;
         const truncatedCnt = oks.filter(r => Boolean(r.fingerprint?.truncated || r.round_summary?.has_truncated)).length;
-        $("kpiFpSummary").textContent = `${strongHashes.size} 协议簇${weakCnt ? ` (+${weakCnt}弱)` : ""}`;
+        $("kpiFpSummary").textContent = weakCnt ? `${strongHashes.size} 簇 · ${weakCnt} 弱` : `${strongHashes.size} 协议簇`;
         const issues = [];
         if (suspect) issues.push(`${suspect}个疑似调包`);
         if (drift) issues.push(`${drift}个模型漂移`);
@@ -3963,9 +4178,12 @@
 
       const baseId = getBaselineId();
       const baseRes = baseId ? state.results[baseId] : null;
-      const oks = Object.values(state.results).filter(r => r.ok);
+      const oks = rankingResults();
+      const rankedIds = new Set(oks.map(r => r.provider_id));
       const maxTotal = Math.max(1, ...oks.map(r => r.metrics.total_ms));
-      const maxTps = Math.max(1, ...oks.map(r => r.metrics.output_tps));
+      const tpsPool = throughputPool(oks);
+      const tpsSet = new Set(tpsPool);
+      const maxTps = Math.max(1, ...tpsPool.map(r => r.metrics.output_tps));
 
       // Never mix SVG scores, ModelTrace probabilities and pairwise similarity in one ranking.
       const rankTh = document.querySelector("#tab-overview thead th:nth-child(2)");
@@ -3978,6 +4196,7 @@
       $("tab-overview").querySelector('th[data-sort="similarity"]').title = basis;
       const rankMetricCache = new Map();
       const rankMetric = (r) => {
+        if (!rankedIds.has(r.provider_id) || (state.sortKey === "output_tps" && !tpsSet.has(r))) return null;
         if (rankMetricCache.has(r.provider_id)) return rankMetricCache.get(r.provider_id);
         let val;
         if (state.sortKey === "similarity") {
@@ -4018,9 +4237,11 @@
         const r = state.results[p.id];
         if (state.filter === "ok" && !(r && r.ok)) return false;
         if (state.filter === "fail" && !(r && !r.ok)) return false;
+        if (state.filter === "pending" && r) return false;
         if (q) {
           const hay = [
-            p.name, p.id, p.base_url, getModelForProvider(p),
+            p.name, p.id, p.base_url, state.viewingHistoryId !== "current" ? r?.requested_model : getModelForProvider(p),
+            r?.provider_name, r?.requested_model,
             r?.returned_model || "", r?.error_tag || "",
           ].join(" ").toLowerCase();
           if (!hay.includes(q)) return false;
@@ -4074,8 +4295,10 @@
         const ls = state.liveState[p.id] || {};
         const isBase = p.id === baseId;
         const isRunning = ls.status === "running";
+        const outside = r?.ok && !rankedIds.has(p.id);
         const rowCls = [
           "data-row",
+          isBase && r?.ok ? "reference" : outside ? "outside-group" : "",
           isRunning ? "row-running" : (r && !r.ok ? "row-error" : ""),
 
         ].join(" ");
@@ -4113,7 +4336,7 @@
           const m = r.metrics;
           const color = m.ttft_ms < 1500 ? "var(--green)" : (m.ttft_ms < 4000 ? "var(--amber)" : "var(--red)");
           let delta = "";
-          if (baseRes && baseRes.ok && !isBase) {
+          if (baseRes && baseRes.ok && !isBase && !outside) {
             const diff = m.ttft_ms - baseRes.metrics.ttft_ms;
             delta = diff < -50 ? `<span style="color:var(--green);">快 ${fmtMs(-diff)}</span>` : (diff > 50 ? `<span style="color:var(--text-muted);">慢 ${fmtMs(diff)}</span>` : "持平");
           } else {
@@ -4144,7 +4367,7 @@
           const spreadTip = m.spread ? ` · 波动 ${fmtMs(m.spread.total_ms.min)}~${fmtMs(m.spread.total_ms.max)} (CV ${m.spread.total_ms.cv_pct}%)` : "";
           totalHtml = `
             <div class="mono" style="font-weight:700;" title="总耗时 ${fmtMs(m.total_ms)}${spreadTip}">${fmtMs(m.total_ms)}${r.total_rounds > 1 ? ` <span class="pill ${(r.failed_rounds || r.rounds_count < r.total_rounds) ? "amber" : ""}">${(r.failed_rounds || r.rounds_count < r.total_rounds) ? `${r.rounds_count}/${r.total_rounds}轮` : `${r.rounds_count}轮`}</span>` : ""}${truncTag}${retryTag}</div>
-            <div class="wf-track" title="首字 ${fmtMs(m.ttft_ms)} + 思考 ${fmtMs(thinkMs)} + 正文生成 ${fmtMs(visGenMs)}">
+            <div class="wf-track" ${outside ? "hidden" : ""} title="首字 ${fmtMs(m.ttft_ms)} + 思考 ${fmtMs(thinkMs)} + 正文生成 ${fmtMs(visGenMs)}">
               <div class="wf-ttft" style="width:${w1.toFixed(1)}%"></div>
               ${w2 > 0.3 ? `<div class="wf-think" style="width:${w2.toFixed(1)}%"></div>` : ""}
               <div class="wf-gen" style="width:${w3.toFixed(1)}%"></div>
@@ -4161,7 +4384,7 @@
           const m = r.metrics;
           const w = Math.max(6, Math.min(100, Math.round((m.output_tps / maxTps) * 100)));
           const rs = r.round_summary || {};
-          const methodTip = m.fake_stream
+          const methodTip = m.tps_method === "e2e_short" ? "缺少有效解码时长，按端到端速度计算" : m.fake_stream
             ? `⚠ 疑似假流式(${m.fake_stream_reason || "缓冲整包"})，已回退为端到端 TPS`
             : (m.tps_method === "visible_decode_streamed"
               ? "剔除流式思考耗时后的纯可见输出 TPS"
@@ -4171,10 +4394,10 @@
           const fakeLabel = (r.rounds_count > 1 && rs.has_fake_stream && !rs.all_fake_stream)
             ? `含假流式(${rs.fake_stream_rounds}/${r.rounds_count})`
             : "假流式";
-          const fakeTag = m.fake_stream ? ` <span class="pill amber" style="font-size:10px;padding:0 5px;">${fakeLabel}</span>` : "";
+          const fakeTag = endToEndOnly(r) ? ` <span class="pill amber" style="font-size:10px;padding:0 5px;">${m.fake_stream ? fakeLabel : "端到端"}</span>` : "";
           tpsHtml = `
             <div class="mono" style="font-weight:700;" title="${esc(`${methodTip}${steadyHint} · 可见 ${fmtTps(m.visible_tps)} · 含思考总 ${fmtTps(m.total_gen_tps)} · 端到端 ${fmtTps(m.e2e_tps)}`)}">${fmtTps(m.output_tps)}${fakeTag}${anomTag}</div>
-            <div class="tps-track"><div class="tps-fill" style="width:${w}%"></div></div>
+            <div class="tps-track" ${tpsSet.has(r) ? "" : "hidden"}><div class="tps-fill" style="width:${w}%"></div></div>
             <div class="sub-val mono">${m.visible_tokens ?? m.output_tokens} tok${m.reasoning_tokens ? ` + 思${m.reasoning_tokens}` : ""} (${m.token_source === "usage" ? "精确" : "估算"})</div>`;
         }
 
@@ -4211,9 +4434,9 @@
           } else if (baseId && !baseRes?.ok) {
             primaryBadge = `<span class="pill">${baseRes ? "基准测试失败" : "等待基准结果"}</span>`;
           } else if (sim?.combined != null) {
-            primaryBadge = `<span class="pill ${similarityClass(sim)}" title="${protocolLabel(sim)} × 55% · 正文 ${sim.text}% × 45%">相似度 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`;
+            primaryBadge = `<button class="pill score-link ${similarityClass(sim)}" title="${esc(scoreExplanation(sim))} · 点击查看明细">相似度 ${sim.combined}%${sim.pairs ? ` · ${sim.pairs.length}/${sim.planned}轮` : ""}</button>`;
           } else if (sim) {
-            primaryBadge = `<span class="pill" title="${protocolLabel(sim)}">${esc(sim.metricLabel)}</span>`;
+            primaryBadge = `<button class="pill score-link" title="${protocolLabel(sim)} · 点击查看明细">${esc(sim.metricLabel)}</button>`;
           }
           if (!svgMeta && !mt && fp.checks_total > 0) {
             const allPass = fp.checks_passed === fp.checks_total && !rs.has_check_failure;
@@ -4248,7 +4471,7 @@
                 <span>${esc(p.name)}</span>
                 ${p.is_current ? `<span class="pill green">启用</span>` : ""}
               </div>
-              <div class="prov-sub" title="${esc(p.base_url)}">${esc(p.unavailable || p.wire_api || "")} · ${esc(p.base_url.replace(/^https?:\/\//, ""))}</div>
+              <div class="prov-sub" title="${esc(p.base_url)}">${outside ? esc(groupLabel(rankGroup(r))) + " · 未参排" : `${esc(p.unavailable || p.wire_api || "")} · ${esc(p.base_url.replace(/^https?:\/\//, ""))}`}</div>
             </td>
             <td>${modelCell}</td>
             <td>${ttftHtml}</td>
@@ -4325,11 +4548,20 @@
       if (!row || e.target.closest("input, select")) return;
       const pid = row.dataset.pid;
       if (e.target.closest(".star-btn")) {
+        state.rankScope = "";
         state.baselineId = state.baselineId === pid ? "" : pid;
         if (state.results[pid]?.ok && state.baselineId) state.diffA = pid;
         showToast(state.baselineId ? "已固定比对基准" : "已恢复自动选择基准", "info", 1600);
-        saveStateToStorage(false);
+        if (state.viewingHistoryId === "current") saveStateToStorage(false);
         renderAll();
+      } else if (e.target.closest(".score-link")) {
+        const base = getBaselineId();
+        if (base !== pid && state.results[base]?.ok && state.results[pid]?.ok) {
+          state.diffA = base;
+          state.diffB = pid;
+          switchTab("fingerprint");
+          focusInspector();
+        }
       } else if (e.target.closest(".sync-one-model")) {
         e.preventDefault();
         syncProviderModels(pid);
@@ -4369,6 +4601,8 @@
     });
 
     function clearResultsForProviders(providerIds) {
+      if (providerIds.length) $("batchSummary").hidden = true;
+      if ((state.svgBlind || state.svgRevealed) && providerIds.some(id => state.svgBlindOrder.includes(id))) resetBlindSession();
       let cleared = 0;
       for (const pid of providerIds) {
         if (state.liveState[pid]?.status === "running") continue;
@@ -4402,6 +4636,24 @@
       return items;
     }
 
+    function resetBlindSession() {
+      state.svgBlind = state.svgRevealed = false;
+      state.svgBlindOrder = [];
+      state.svgPicks.clear();
+      $("revealedOrder").hidden = true;
+      if (state.svgSort === "revealed") state.svgSort = $("selSvgSort").value = "score";
+      document.querySelector(".workspace").classList.remove("blind-view");
+    }
+
+    function revealGallery() {
+      state.svgBlind = false;
+      state.svgRevealed = true;
+      $("revealedOrder").hidden = false;
+      state.svgSort = $("selSvgSort").value = "revealed";
+      renderSvgGallery();
+      showToast(`已揭晓 · 选中 ${state.svgPicks.size} 份作品，已保留编号`, "success", 2200);
+    }
+
     function ensureBlindOrder(ids) {
       const idSet = new Set(ids);
       const kept = state.svgBlindOrder.filter(id => idSet.has(id));
@@ -4418,12 +4670,14 @@
     function getOrderedSvgEntries() {
       const entries = getSvgEntries();
       let ordered = [...entries];
-      if (state.svgBlind) {
+      if (state.svgBlind || state.svgSort === "revealed") {
+        if (state.svgBlind) ordered = ordered.filter(e => e.extracted);
         const order = ensureBlindOrder(ordered.map(e => e.provider.id));
         const pos = Object.fromEntries(order.map((id, i) => [id, i]));
         ordered.sort((a, b) => (pos[a.provider.id] ?? 999) - (pos[b.provider.id] ?? 999));
       } else if (state.svgSort === "score") {
-        ordered.sort((a, b) => (b.svgMeta?.score ?? -1) - (a.svgMeta?.score ?? -1));
+        const group = entry => !entry.extracted ? 3 : entry.svgMeta.score_version !== 3 ? 2 : entry.svgMeta.require_animation ? 0 : 1;
+        ordered.sort((a, b) => group(a) - group(b) || (b.svgMeta?.score ?? -1) - (a.svgMeta?.score ?? -1));
       } else if (state.svgSort === "total_ms") {
         ordered.sort((a, b) => (a.result?.metrics?.total_ms ?? 1e15) - (b.result?.metrics?.total_ms ?? 1e15));
       } else if (state.svgSort === "ttft_ms") {
@@ -4432,10 +4686,9 @@
       return ordered;
     }
 
-    function getBlindLabelForPid(pid, orderedEntries) {
-      const idx = orderedEntries.findIndex(e => e.provider.id === pid);
-      const n = idx >= 0 ? idx : 0;
-      return `作品 #${String.fromCharCode(65 + (n % 26))}${n >= 26 ? Math.floor(n / 26) : ""}`;
+    function getBlindLabelForPid(pid) {
+      const n = state.svgBlindOrder.indexOf(pid);
+      return n < 0 ? "" : `作品 #${String.fromCharCode(65 + (n % 26))}${n >= 26 ? Math.floor(n / 26) : ""}`;
     }
 
     function setSvgBg(bg) {
@@ -4443,8 +4696,10 @@
       document.querySelectorAll("#svgBgChips .fchip, #svgModalBgChips .fchip").forEach(x => {
         x.classList.toggle("active", x.dataset.svgBg === bg);
       });
-      renderSvgGallery();
-      if (state.svgModalPid) renderSvgModal();
+      for (const stage of document.querySelectorAll("#svgGalleryGrid .svg-stage, #svgModalBody .svg-stage")) {
+        stage.classList.remove("bg-dark", "bg-light", "bg-checker");
+        stage.classList.add("bg-" + bg);
+      }
     }
 
     // Cards always start with a still image. Mount animation only inside the
@@ -4486,6 +4741,34 @@
       $("svgGalleryGrid").replaceChildren();
     }
 
+    function svgRubric(meta) {
+      if (meta.score_version !== 3 || !Number.isFinite(meta.score)) return "";
+      const animated = meta.require_animation;
+      const structure = animated ? meta.score_breakdown?.structure ?? 0 : meta.score;
+      return `<div class="svg-rubric" title="${esc(getSvgScoreTooltip(meta))}">
+        ${scoreMeter(animated ? "结构" : "静态结构", structure, "blue", animated ? 65 : 100)}
+        ${animated ? scoreMeter("动画", meta.score - structure, "amber", 35) : ""}</div>`;
+    }
+
+    function pickButton(pid) {
+      const picked = state.svgPicks.has(pid);
+      return `<button class="btn sm btn-svg-pick" data-pid="${esc(pid)}" aria-pressed="${picked}">${picked ? "★ 已喜欢" : "☆ 喜欢"}</button>`;
+    }
+    function togglePick(e) {
+      const button = e.target.closest(".btn-svg-pick");
+      if (!button || !state.svgBlind) return;
+      const pid = button.dataset.pid;
+      const picked = !state.svgPicks.has(pid);
+      if (picked) state.svgPicks.add(pid);
+      else state.svgPicks.delete(pid);
+      for (const el of document.querySelectorAll(`.btn-svg-pick[data-pid="${CSS.escape(pid)}"]`)) {
+        el.setAttribute("aria-pressed", String(picked));
+        setText(el, picked ? "★ 已喜欢" : "☆ 喜欢");
+      }
+    }
+    $("svgModalBody").addEventListener("click", togglePick);
+    $("svgGalleryGrid").addEventListener("click", togglePick);
+
     function renderSvgGallery() {
       if (state.activeTab !== "svg" || document.hidden) return;
       const grid = $("svgGalleryGrid");
@@ -4494,22 +4777,23 @@
 
       const ordered = getOrderedSvgEntries();
       const validSvgCount = ordered.filter(e => e.extracted).length;
-      const modes = new Set(ordered.filter(e => e.extracted).map(e => e.svgMeta?.require_animation));
+      document.querySelector(".workspace").classList.toggle("blind-view", state.svgBlind);
+      const modes = new Set(ordered.filter(e => e.extracted).map(e => rankGroup(e.result)));
       const animatedCount = ordered.filter(e => e.extracted && e.svgMeta?.has_animation).length;
       if (countPill) {
         countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "")
-          + (validSvgCount ? ` · ${animatedCount} 份含动画` : "") + (modes.size > 1 ? " · 含不同评分标准" : "");
+          + (!state.svgBlind && validSvgCount ? ` · ${animatedCount} 份含动画` : "") + (!state.svgBlind && modes.size > 1 && state.svgSort === "score" ? " · 按评分标准分组" : "");
       }
       $("svgReducedMotionBanner").style.display = reducedMotion.matches ? "flex" : "none";
       if ($("blindModeBanner")) $("blindModeBanner").style.display = state.svgBlind ? "flex" : "none";
       if ($("btnToggleBlind")) {
         $("btnToggleBlind").classList.toggle("primary", state.svgBlind);
         $("btnToggleBlind").setAttribute("aria-pressed", String(state.svgBlind));
-        setText($("btnToggleBlind"), state.svgBlind ? "退出盲测" : "盲测模式");
+        setText($("btnToggleBlind"), state.svgBlind ? "退出盲测" : state.svgRevealed ? "再次盲测" : "盲测模式");
       }
 
       syncMotionButton($("btnSvgMotion"), ordered.some(e => canAnimateSvg(e.extracted)));
-      $("btnToggleBlind").disabled = !validSvgCount && !state.svgBlind;
+      $("btnToggleBlind").disabled = (!validSvgCount || hasActiveTests()) && !state.svgBlind;
       $("selSvgSort").disabled = state.svgBlind;
       if (!ordered.length) {
         clearGallery();
@@ -4523,13 +4807,13 @@
       const bgCls = state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light");
       const baseId = getBaselineId();
 
-      renderItems(grid, ordered, (item, idx) => {
+      renderItems(grid, ordered, item => {
         const p = item.provider, r = item.result, ls = item.live, meta = item.svgMeta, ext = item.extracted;
         const isBase = p.id === baseId;
-        const blindTag = `作品 #${String.fromCharCode(65 + (idx % 26))}${idx >= 26 ? Math.floor(idx / 26) : ""}`;
+        const blindTag = getBlindLabelForPid(p.id);
         const titleText = state.svgBlind ? blindTag : p.name;
         const subText = state.svgBlind
-          ? "（盲测隐藏厂商与模型）"
+          ? ""
           : `${r?.returned_model || r?.requested_model || getModelForProvider(p)}`;
 
         let rightPill = "";
@@ -4557,12 +4841,11 @@
           const m = r.metrics;
           const promptHint = r.used_prompt ?? (r.probe_id === "pelican_svg_anim" ? "animated" : "");
           const animBadges = getSvgAnimBadgesHtml(meta, ext, promptHint);
-          const summary = meta.score_version !== 2 ? "" : meta.require_animation
-            ? `结构 ${meta.score_breakdown.structure ?? 0}/65 · 动画 ${meta.score - (meta.score_breakdown.structure ?? 0)}/35`
-            : `静态结构 ${meta.score}/100`;
-          footHtml = `
+          if (state.svgBlind) rightPill = pickButton(p.id);
+          footHtml = state.svgBlind ? `<div class="blind-actions"><button class="btn sm btn-svg-zoom" data-pid="${esc(p.id)}">放大对比</button></div>` : `
+            ${svgRubric(meta)}
             <div class="svg-meta-row mono">
-              <span title="${esc(scoreTip)}">${summary || `${meta.primitives} 图元 · ${meta.paths} 路径`}${animBadges}</span>
+              <span title="${esc(scoreTip)}">${meta.primitives} 图元 · ${meta.paths} 路径${animBadges}</span>
               <span>${(meta.byte_len / 1024).toFixed(1)} KB</span>
             </div>
             <div class="svg-meta-row">
@@ -4570,7 +4853,7 @@
               <span style="display:flex;gap:4px;">
                 <button class="btn sm btn-svg-zoom" data-pid="${esc(p.id)}">放大对比</button>
                 <button class="btn sm btn-svg-dl" data-pid="${esc(p.id)}" title="下载 .svg 文件" aria-label="下载 SVG"><svg class="icon"><use href="#i-export"/></svg></button>
-                ${state.svgBlind ? "" : `<button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}" title="重新生成" aria-label="重新生成"><svg class="icon"><use href="#i-refresh"/></svg></button>`}
+                <button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}" title="重新生成" aria-label="重新生成"><svg class="icon"><use href="#i-refresh"/></svg></button>
               </span>
             </div>`;
         } else if (meta) {
@@ -4584,6 +4867,7 @@
             <div style="min-width:0;">
               <div style="font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <span>${esc(titleText)}</span>
+                ${state.svgRevealed && blindTag && ext ? `<span class="pill amber">${blindTag}${state.svgPicks.has(p.id) ? " · ★ 喜欢" : ""}</span>` : ""}
                 ${!state.svgBlind && isBase ? `<span class="pill accent">★ 基准</span>` : ""}
               </div>
               <div class="sub-val mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(subText)}</div>
@@ -4637,7 +4921,7 @@
       const fallback = dialogStack.at(-1)?.dialog.querySelector("button") || document.querySelector(".tab-btn.active");
       (top.opener.isConnected && top.opener !== document.body ? top.opener : fallback)?.focus({ preventScroll: true });
     }
-    function openSvgModal(pid) {
+    function openSvgModal(pid, keepCompare = false) {
       const r = state.results[pid];
       if (!r || !r.ok) return;
       if (!getSvgMeta(r)?.valid_xml) { openDrawer(pid); return; }
@@ -4648,11 +4932,11 @@
       const defaultCompare = (!state.svgBlind && baseId && baseId !== pid && svgProviders.some(e => e.provider.id === baseId))
         ? baseId
         : "";
-      state.svgComparePid = defaultCompare;
+      state.svgComparePid = keepCompare ? state.svgComparePid : defaultCompare;
 
       const sel = $("selSvgCompare");
       sel.innerHTML = `<option value="">单图放大模式</option>` + svgProviders.map(e => {
-        const label = state.svgBlind ? getBlindLabelForPid(e.provider.id, ordered) : `${e.provider.name}${e.provider.id === baseId ? " (★ 基准)" : ""}`;
+        const label = state.svgBlind ? getBlindLabelForPid(e.provider.id) : `${e.provider.name}${e.provider.id === baseId ? " (★ 基准)" : ""}`;
         return `<option value="${esc(e.provider.id)}">并排对比: ${esc(label)}</option>`;
       }).join("");
       sel.value = state.svgComparePid;
@@ -4664,11 +4948,11 @@
 
     function stepSvgModal(delta) {
       if (!state.svgModalPid) return;
-      const valid = getOrderedSvgEntries().filter(e => e.extracted);
+      const valid = getOrderedSvgEntries().filter(e => e.extracted && e.provider.id !== state.svgComparePid);
       if (valid.length < 2) return;
       const curIdx = valid.findIndex(e => e.provider.id === state.svgModalPid);
       const nextIdx = (curIdx + delta + valid.length) % valid.length;
-      openSvgModal(valid[nextIdx].provider.id);
+      openSvgModal(valid[nextIdx].provider.id, true);
     }
 
     function renderSvgModal() {
@@ -4676,7 +4960,8 @@
       const r = state.results[pid];
       if (!r) return;
       const ordered = getOrderedSvgEntries();
-      const validCnt = ordered.filter(e => e.extracted).length;
+      const validCnt = ordered.filter(e => e.extracted && e.provider.id !== state.svgComparePid).length;
+      $("btnSvgModalCopy").hidden = $("btnSvgModalDownload").hidden = state.svgBlind;
       if ($("btnSvgPrev")) $("btnSvgPrev").disabled = validCnt < 2;
       if ($("btnSvgNext")) $("btnSvgNext").disabled = validCnt < 2;
       document.querySelectorAll("#svgModalBgChips .fchip").forEach(x => {
@@ -4691,8 +4976,8 @@
       syncMotionButton($("btnSvgModalMotion"), [ext, cmpExt].some(canAnimateSvg));
       const bgCls = state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light");
 
-      const curBlindLabel = getBlindLabelForPid(pid, ordered);
-      const cmpBlindLabel = state.svgComparePid ? getBlindLabelForPid(state.svgComparePid, ordered) : "";
+      const curBlindLabel = getBlindLabelForPid(pid);
+      const cmpBlindLabel = state.svgComparePid ? getBlindLabelForPid(state.svgComparePid) : "";
       $("svgModalTitle").textContent = state.svgBlind
         ? `${curBlindLabel}${cmp ? " vs " + cmpBlindLabel : ""} · 盲测预览`
         : `${r.provider_name} · ${r.returned_model || r.requested_model}`;
@@ -4701,6 +4986,8 @@
         if (!res || !x || !mt) return "";
         const m = res.metrics;
         const name = state.svgBlind ? tag : `${res.provider_name} (${res.returned_model || res.requested_model})`;
+        if (state.svgBlind) return `<div><div class="settings-line" style="margin-bottom:8px"><strong>${esc(tag)}</strong>${pickButton(res.provider_id)}</div>
+          <div class="svg-stage ${bgCls}" style="border-radius:10px;cursor:default">${renderSvgVisualHtml(x, name, true)}</div></div>`;
         const bdText = formatSvgScoreBreakdown(mt);
         const promptHint = res.used_prompt ?? (res.probe_id === "pelican_svg_anim" ? "animated" : "");
         const animBadges = getSvgAnimBadgesHtml(mt, x, promptHint);
@@ -4716,7 +5003,7 @@
             <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}${animBadges}</span>
             <span>首字 ${fmtMs(m.ttft_ms)} · 总 ${fmtMs(m.total_ms)} · ${fmtTps(m.output_tps)}</span>
           </div>
-          ${bdText ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${mt.score_version !== 2 ? "旧版评分" : mt.require_animation ? "动图评分" : "静态评分"} · ${esc(bdText)}</div>` : ""}
+          ${bdText ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${mt.score_version !== 3 ? "旧版评分" : mt.require_animation ? "动图评分" : "静态评分"} · ${esc(bdText)}</div>` : ""}
         </div>`;
       };
 
@@ -4726,7 +5013,7 @@
           ${renderPane(r, ext, meta, curBlindLabel)}
           ${twoCol ? renderPane(cmp, cmpExt, cmpMeta, cmpBlindLabel) : ""}
         </div>
-        ${ext ? `<details style="margin-top:14px;">
+        ${ext && !state.svgBlind ? `<details style="margin-top:14px;">
           <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-dim);">查看当前作品原始 SVG 源码 (${(ext.rawSvg.length / 1024).toFixed(1)} KB)</summary>
           <div class="code-pane" style="margin-top:8px;max-height:240px;">${esc(ext.rawSvg)}</div>
         </details>` : ""}`;
@@ -4741,7 +5028,7 @@
 
     let chartResults = null;
     function renderCharts() {
-      const oks = Object.values(state.results).filter(r => r.ok);
+      const oks = rankingResults();
       if (oks.length === chartResults?.length && oks.every((r, i) => r === chartResults[i])) return;
       chartResults = oks;
       const warnBar = $("chartWarningBar");
@@ -4753,9 +5040,7 @@
       }
       if (warnBar) {
         const warns = [];
-        const probeInfo = getDominantProbeInfo(oks);
-        if (probeInfo.mixed) warns.push(`⚠ 当前结果混含不同探针（${probeInfo.probeIds.join(" / ")}），耗时与 TPS 不直接可比`);
-        if (oks.some(r => r.metrics.fake_stream)) warns.push("含假流式厂商（TPS 已标注）");
+        if (oks.some(endToEndOnly)) warns.push(throughputPool(oks).length < oks.length ? "端到端速度不参与解码速度排名" : "缺少有效解码时长，按端到端速度排名");
         if (oks.some(r => r.metrics.token_source !== "usage")) warns.push("含估算 Token 厂商");
         if (warns.length) { warnBar.style.display = "block"; warnBar.textContent = warns.join(" · "); }
         else { warnBar.style.display = "none"; }
@@ -4783,12 +5068,12 @@
         </div>`;
       }).join("");
 
-      const byTps = [...oks].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps);
+      const byTps = [...throughputPool(oks)].sort((a, b) => b.metrics.output_tps - a.metrics.output_tps);
       const maxTps = Math.max(1, ...byTps.map(r => r.metrics.output_tps));
       $("tpsChart").innerHTML = byTps.map(r => {
         const m = r.metrics;
         const w = (m.output_tps || 0) > 0 ? Math.max(2, Math.min(100, (m.output_tps / maxTps) * 100)) : 0;
-        const tag = m.fake_stream ? " 假" : (m.token_source !== "usage" ? " 估" : "");
+        const tag = m.fake_stream ? " 假流式" : endToEndOnly(r) ? " 端到端" : (m.token_source !== "usage" ? " 估" : "");
         return `<div class="bar-row">
           <div class="bar-label" title="${esc(r.provider_name)} · ${esc(m.tps_method || "")}">${esc(r.provider_name)}${tag ? `<span style="color:var(--amber);font-size:10px;">${tag}</span>` : ""}</div>
           <div class="bar-rail"><div class="bar-seg-tps" style="width:${w.toFixed(1)}%"></div></div>
@@ -4944,7 +5229,7 @@
       if (row === col) return '<td><span class="matrix-cell self" title="自身不参与比对">—</span></td>';
       const sim = computeOverallSimilarity(row, col);
       let tone = "neutral", label = "—";
-      let tip = `${protocolLabel(sim)} · ${sim.metricLabel}`;
+      let tip = [protocolLabel(sim), pairCoverage(sim), sim.metricLabel].filter(Boolean).join(" · ");
       if (sim.isModelTrace) {
         if (mismatch) tone = "low";
         label = sim.proto == null ? "—" : `${protocolLabel(sim)}${mismatch ? " ⚠" : ""}`;
@@ -4952,7 +5237,7 @@
       } else if (sim.combined != null) {
         const pct = sim.combined, weak = sim.protoConfidence === "low";
         tone = weak ? "neutral" : similarityTone(pct);
-        label = `${pct}%${weak ? "*" : ""}`;
+        label = `${pct}%${sim.pairs && sim.pairs.length < sim.planned ? "*" : ""}`;
         tip += ` ${sim.text}%${weak ? " · 弱指纹" : ""}`;
       }
       return `<td><button class="matrix-cell match-${tone}" data-a="${esc(row.provider_id)}" data-b="${esc(col.provider_id)}" title="${esc(tip)}">${label}</button></td>`;
@@ -5001,12 +5286,20 @@
       state.diffB = $("selDiffB").value = b;
       renderDiffInspector();
     }
+    function focusInspector() {
+      $("selDiffA").focus({ preventScroll: true });
+      $("diffCard").scrollIntoView({ block: "start" });
+    }
+    $("btnToBoard").addEventListener("click", () => {
+      switchTab("overview");
+      const link = $("providerTableBody").querySelector(`[data-pid="${CSS.escape(state.diffB)}"] .score-link`);
+      (link || document.querySelector('[data-tab="overview"]')).focus();
+    });
     $("matrixContainer").addEventListener("click", e => {
       const cell = e.target.closest("button.matrix-cell");
       if (!cell || matrixView?.frame != null) return;
       setDiffPair(cell.dataset.a, cell.dataset.b);
-      $("selDiffA").focus({ preventScroll: true });
-      $("diffCard").scrollIntoView({ block: "start" });
+      focusInspector();
     });
     $("btnToMatrix").addEventListener("click", () => {
       const cell = $("matrixContainer").querySelector(".selected");
@@ -5018,57 +5311,101 @@
       $("diffCard").classList.toggle("diff-only", $("diffOnly").checked);
     });
 
+    function scoreExplanation(sim) {
+      return [sim.combined == null ? sim.metricLabel : `综合 ${sim.combined}%`, pairCoverage(sim),
+        protocolLabel(sim), sim.text == null ? "" : `${sim.isModelTrace ? "数字分布" : "正文"} ${sim.text}%`].filter(Boolean).join(" · ");
+    }
+
+    function scoreMeter(title, percentage, tint, maximum = null) {
+      return `<div class="score-meter" style="--tint:var(--${tint})"><span>${title}</span>
+        <b>${percentage == null ? "—" : percentage + (maximum ? "/" + maximum : "%")}</b>
+        <div><i style="width:${Math.min(100, Math.max(0, (percentage ?? 0) / (maximum || 100) * 100))}%"></i></div></div>`;
+    }
+
+    function scoreSummary(sim, selected) {
+      const trace = sim.isModelTrace;
+      const graded = sim.combined != null;
+      const round = sim.pairs?.find(p => p.round === selected) || sim;
+      const evidence = round.strongFields == null ? "" : `关键字段 ${round.strongFields}/4 · ${round.protocolRatio == null ? "无共享字段" : `协议得分 ${+(round.protocolRatio * round.total).toFixed(1)}/${round.total}`}`;
+      const caption = trace ? "数字分布仅作参考，模型身份请查看上方归因结果。" :
+        !graded ? sim.metricLabel + (sim.metricLabel === "协议证据不足" ? "，每对至少需要两项关键字段。" : "") :
+        sim.pairs ? `${pairCoverage(sim)} · 仅对共同成功轮次取均值${sim.pairs.length < sim.planned ? "，部分轮次缺失" : ""}` : "按协议与正文加权，相似度无法证明模型身份。";
+      const buttons = sim.pairs?.map(p => `<button class="btn sm" data-round="${p.round}" aria-pressed="${p.round === selected}">第 ${p.round} 轮 · ${p.combined == null ? esc(p.metricLabel) : p.combined + "%"}</button>`).join("");
+      return `<section class="score-sheet" aria-label="评分拆解">
+        <div class="score-overview">
+          <div class="score-main"><span>${trace ? "ModelTrace" : sim.pairs ? "综合相似度 · 均值" : "综合相似度"}</span>
+            <strong class="match-${graded ? similarityTone(sim.combined) : "neutral"}">${trace ? "独立归因" : graded ? sim.combined + "%" : "未计分"}</strong></div>
+          ${scoreMeter(graded ? "协议 × 55%" : "协议相似度", sim.proto, "accent")}
+          ${scoreMeter(trace ? "数字分布" : graded ? "正文 × 45%" : "正文相似度", sim.text, "purple")}
+        </div>
+        <div class="score-note">${esc(caption)}</div>
+        ${buttons ? `<div class="round-picker" aria-label="选择下方展示的轮次">${buttons}</div>` : ""}
+        <div class="evidence-note">${sim.pairs ? (selected ? `第 ${selected} 轮 · ${protocolLabel(round)}${round.text != null ? ` · 正文 ${round.text}%` : ""}` : "展示双方最后成功轮") : trace ? "下表展示最后成功轮，数字分布合并各自有效轮次" : "协议证据"}
+          ${evidence ? `<span title="实返模型、响应 ID 样式、输出 ID 前缀、事件序列是四项关键字段。单侧缺失的字段计入分母，双方都缺失的字段跳过。">${evidence}</span>` : ""}</div>
+      </section>`;
+    }
+
+    $("diffDetailContainer").addEventListener("click", e => {
+      const button = e.target.closest("button[data-round]");
+      if (!button) return;
+      const round = Number(button.dataset.round);
+      renderDiffInspector(round);
+      $("diffDetailContainer").querySelector(`[data-round="${round}"]`)?.focus({preventScroll:true});
+    });
+
     let inspectorKey = [];
-    function renderDiffInspector() {
+    function renderDiffInspector(requestedRound) {
       highlightPair();
-      const a = state.results[state.diffA], b = state.results[state.diffB];
-      if (!a?.ok || !b?.ok) { $("diffScoreBadges").innerHTML = ""; return; }
-      const sim = computeOverallSimilarity(a, b);
+      const left = state.results[state.diffA], right = state.results[state.diffB];
+      if (!left?.ok || !right?.ok) { $("diffScoreBadges").innerHTML = ""; return; }
+      const sim = computeOverallSimilarity(left, right);
       const mtA = getActiveMtResult(state.diffA), mtB = getActiveMtResult(state.diffB);
-      const key = [a, b, sim, mtA, mtB];
+      const previous = inspectorKey[2] === sim ? inspectorKey[5] : null;
+      const selected = sim.pairs?.find(p => p.round === (requestedRound || previous))?.round ?? sim.pairs?.[0]?.round;
+      const key = [left, right, sim, mtA, mtB, selected];
       if ($("diffDetailContainer").querySelector("table") && key.every((item, i) => item === inspectorKey[i])) return;
       inspectorKey = key;
-      const mtWarn = (mtA?.verdict === "mismatch" || mtB?.verdict === "mismatch")
-        ? `<span class="pill red">⚠ 含 ModelTrace 调包/异常告警</span>` : "";
-      const protocolBadge = `<span class="pill ${sim.protoConfidence === "low" ? "" : "accent"}" title="双方均提供的协议字段权重合计 ${sim.shared}/100">${protocolLabel(sim)}</span>`;
-      const scoreBadge = sim.combined != null
-        ? `<span class="pill ${similarityClass(sim)}">综合 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`
-        : `<span class="pill">${esc(sim.metricLabel)}${sim.isModelTrace && sim.text != null ? ` ${sim.text}%` : ""}</span>`;
-      const textBadge = !sim.isModelTrace && sim.text != null ? `<span class="pill purple">正文 ${sim.text}%</span>` : "";
-      $("diffScoreBadges").innerHTML = mtWarn + scoreBadge + protocolBadge + textBadge;
+      const a = selected ? recordedRounds(left)[selected - 1] : left;
+      const b = selected ? recordedRounds(right)[selected - 1] : right;
+      $("diffScoreBadges").innerHTML = (mtA?.verdict === "mismatch" || mtB?.verdict === "mismatch")
+        ? `<span class="pill red">含 ModelTrace 异常告警</span>` : "";
 
       const fa = a.fingerprint || {}, fb = b.fingerprint || {}, ma = a.metrics, mb = b.metrics;
       const pa = protocolFor(a), pb = protocolFor(b);
+      const fields = {};
+      computeProtocolSimilarityDetail(a, b, fields);
       const responseId = f => [f.id_style === "none" ? null : f.id_style, f.response_id].filter(Boolean).join(" · ");
       const listing = s => [...s].sort().join(", ");
       const reasoning = v => v == null ? "" : v ? "有" : "无";
       const cadence = m => m.chunk_count == null ? "—" : `${m.chunk_count} 块 (${m.cadence_source || "all"}) · 平均 ${fmtMs(m.avg_inter_ms)} · P95 ${fmtMs(m.p95_inter_ms)} · 抖动 ${fmtMs(m.jitter_ms)} · 峰值 ${Math.round((m.max_chunk_share || 0) * 100)}%`;
       const rows = [
         ["测试探针", a.probe_id, b.probe_id],
-        ["实返模型", a.returned_model, b.returned_model, pa.model && pb.model ? pa.model === pb.model : undefined],
+        ["实返模型", a.returned_model, b.returned_model, fields.model],
         ["协议哈希", fa.protocol_hash, fb.protocol_hash],
-        ["传输协议", pa.protocol, pb.protocol],
-        ["Response ID 样式", responseId(fa), responseId(fb), pa.id && pb.id ? pa.id === pb.id : undefined],
-        ["输出 ID 前缀", listing(pa.prefixes), listing(pb.prefixes)],
-        ["网关类型", pa.gateway, pb.gateway],
+        ["传输协议", pa.protocol, pb.protocol, fields.protocol],
+        ["响应 ID 样式", responseId(fa), responseId(fb), fields.id || "info"],
+        ["输出 ID 前缀", listing(pa.prefixes), listing(pb.prefixes), fields.prefixes],
+        ["网关类型", pa.gateway, pb.gateway, fields.gateway],
         ["CF POP", fa.edge_pop, fb.edge_pop, "info"],
-        ["SSE 事件序列", [...pa.events].join(" → "), [...pb.events].join(" → ")],
-        ["用量字段", listing(pa.usage), listing(pb.usage)],
-        ["思考输出", reasoning(pa.reasoning), reasoning(pb.reasoning)],
+        ["SSE 事件序列", [...pa.events].join(" → "), [...pb.events].join(" → "), fields.events],
+        ["用量字段", listing(pa.usage), listing(pb.usage), fields.usage],
+        ["思考输出", reasoning(pa.reasoning), reasoning(pb.reasoning), fields.reasoning],
         ["流式节奏", cadence(ma), cadence(mb), "info"],
         ["首字 / 首可见 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.first_text_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.first_text_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, "info"],
       ];
       const { htmlA, htmlB } = buildHighlightDiff(a.output_text, b.output_text);
       $("diffDetailContainer").innerHTML = `
+        ${scoreSummary(sim, selected)}
         <div class="table-wrap"><table>
-          <thead><tr><th style="width:190px;">维度</th><th>A · ${esc(a.provider_name)}</th><th>B · ${esc(b.provider_name)}</th><th style="width:70px;">判定</th></tr></thead>
-          <tbody>${rows.map(([k, va, vb, eq]) => {
+          <thead><tr><th style="width:176px;">维度</th><th>A · ${esc(a.provider_name)}</th><th>B · ${esc(b.provider_name)}</th><th style="width:96px;">判定 / 得分</th></tr></thead>
+          <tbody>${rows.map(([k, va, vb, field]) => {
             if (!va && !vb) return "";
-            const same = eq === undefined ? String(va) === String(vb) : eq === true;
-            const verdictHtml = eq === "info"
+            const same = field ? field !== "info" && field.points === field.weight : String(va) === String(vb);
+            const verdictHtml = field === "info"
               ? `<span style="color:var(--text-muted);">参考</span>`
-              : (same ? `<span style="color:var(--green);">一致</span>` : `<span style="color:var(--amber);font-weight:700;">差异</span>`);
-            return `<tr class="${same || eq === "info" ? "unchanged" : "different"}"><td style="color:var(--text-dim);font-weight:600;">${esc(k)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va || "—")}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb || "—")}</td><td>${verdictHtml}</td></tr>`;
+              : (same ? `<span style="color:var(--green);">一致</span>` : `<span style="color:var(--amber);">${field?.missing ? "单侧缺失" : "差异"}</span>`);
+            const points = field?.weight ? `<span class="field-score">${+field.points.toFixed(1)}/${field.weight}</span>` : "";
+            return `<tr class="${same || field === "info" ? "unchanged" : "different"}"><td style="color:var(--text-dim);font-weight:600;">${esc(k)}${field?.strong ? '<span class="field-key">关键</span>' : ''}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va || "—")}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb || "—")}</td><td>${verdictHtml}${points}</td></tr>`;
           }).join("")}</tbody>
         </table></div>
         <div class="no-field-diff">已提供的字段未发现差异</div>
@@ -5248,7 +5585,7 @@
             <div class="kv-item"><div class="kv-k">TTFB / 首字 / 思考 / 首可见</div><div class="kv-v">${fmtMs(m.ttfb_ms)} / ${fmtMs(m.ttft_ms)} / ${fmtMs(m.thinking_ms ?? 0)} / ${fmtMs(m.first_text_ms)}</div></div>
             <div class="kv-item"><div class="kv-k">总耗时 / 正文生成 / 重试开销</div><div class="kv-v">${fmtMs(m.total_ms)} / ${fmtMs(m.visible_gen_ms ?? m.gen_ms)}${(m.retry_overhead_ms || 0) >= 1 ? ` / +${fmtMs(m.retry_overhead_ms)}` : ""}</div></div>
             <div class="kv-item"><div class="kv-k">主 TPS / 稳态 / 含思考总 / 端到端</div><div class="kv-v" style="color:var(--green);">${fmtTps(m.output_tps)} / ${typeof m.steady_tps === "number" ? fmtTps(m.steady_tps) : "-"} / ${fmtTps(m.total_gen_tps)} / ${fmtTps(m.e2e_tps)}</div></div>
-            <div class="kv-item"><div class="kv-k">TPS 统计口径 / 假流式 / 异常</div><div class="kv-v">${m.tps_method === "visible_decode" ? "纯可见解码(扣隐藏思考)" : (m.tps_method === "visible_decode_streamed" ? "纯可见解码(扣流式思考)" : (m.tps_method === "visible_decode_mixed" ? "纯可见解码(多轮混合口径)" : (m.tps_method === "e2e_fake_stream" ? `⚠ 假流式回退端到端(${esc(m.fake_stream_reason || "-")})` : "首字→末字精确解码")))}${m.usage_anomaly ? ` · ⚠${esc(m.usage_anomaly)}` : ""}</div></div>
+            <div class="kv-item"><div class="kv-k">TPS 统计口径 / 假流式 / 异常</div><div class="kv-v">${m.tps_method === "e2e_short" ? "有效解码时长不足，采用端到端速度" : m.tps_method === "visible_decode" ? "纯可见解码(扣隐藏思考)" : (m.tps_method === "visible_decode_streamed" ? "纯可见解码(扣流式思考)" : (m.tps_method === "visible_decode_mixed" ? "纯可见解码(多轮混合口径)" : (m.tps_method === "e2e_fake_stream" ? `⚠ 假流式回退端到端(${esc(m.fake_stream_reason || "-")})` : "首字→末字精确解码")))}${m.usage_anomaly ? ` · ⚠${esc(m.usage_anomaly)}` : ""}</div></div>
             <div class="kv-item"><div class="kv-k">Token (入/总出/可见/思考/缓存)</div><div class="kv-v">${m.input_tokens ?? "-"} / ${m.output_tokens} / ${m.visible_tokens ?? "-"} / ${m.reasoning_tokens ?? "-"} / ${m.cached_tokens ?? "-"} (${m.token_source})</div></div>
             <div class="kv-item"><div class="kv-k">Response ID 样式</div><div class="kv-v">${esc(fp.id_style)} (${esc(fp.response_id || "-")})</div></div>
             <div class="kv-item"><div class="kv-k">流式块 / 均 / P95 / 抖动 / 峰值占比</div><div class="kv-v">${m.chunk_count}块(${m.text_chunk_count ?? "-"}正文) · ${m.avg_inter_ms}ms · P95=${m.p95_inter_ms}ms · σ=${m.jitter_ms}ms · ${Math.round((m.max_chunk_share || 0) * 100)}%</div></div>
@@ -5305,11 +5642,12 @@
       const tested = Object.values(state.results);
       if (!tested.length) { showToast("请先运行测速再导出报告。", "warn"); return; }
       const baseRes = state.results[getBaselineId()];
+      const scenarios = [...new Set(tested.map(r => groupLabel(rankGroup(r))))].join(" / ");
       const rows = tested.map(r => {
         if (!r.ok) return `<tr><td><b>${esc(r.provider_name)}</b></td><td>${esc(r.probe_id || "-")}</td><td colspan="6" style="color:#ef4444;">${esc(r.error_tag || "失败")}: ${esc(r.error)}</td></tr>`;
         const m = r.metrics, fp = r.fingerprint, mt = getActiveMtResult(r.provider_id), sm = getSvgMeta(r);
         const simObj = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? null : computeOverallSimilarity(baseRes, r)) : null;
-        const sim = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? "★ 基准" : (simObj?.combined != null ? simObj.combined + "%" + (simObj.protoConfidence === "low" ? "(弱)" : "") : (simObj?.metricLabel || "-"))) : "-";
+        const sim = baseRes?.ok ? (simObj ? scoreExplanation(simObj) : "★ 基准") : "-";
         const verdictTxt = sm ? (sm.score !== null ? `🐦 SVG ${sm.score}分 (${sm.tier})` : `🐦 ${sm.tier}`) : (mt ? mt.verdict_label + (Number.isFinite(mt.claimed_probability) ? ` · 声称模型 ${(mt.claimed_probability * 100).toFixed(1)}%` : "") : sim);
         const roundTxt = r.total_rounds > 1 ? `${r.rounds_count}/${r.total_rounds}轮` : "1轮";
         const tpsNote = [
@@ -5336,7 +5674,7 @@
             </div>
             <div style="background:#fff;aspect-ratio:4/3;display:grid;place-items:center;padding:8px;"><img src="${ext.dataUri}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>
             <div style="padding:7px 12px;font-size:11px;color:#94a5be;display:flex;justify-content:space-between;">
-              <span>${mt ? `${mt.score_version === 2 ? (mt.require_animation ? "动图评分" : "静态评分") + " · " + esc(formatSvgScoreBreakdown(mt)) + " · " : ""}${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}` : ""}</span>
+              <span>${mt ? `${mt.score_version === 3 ? (mt.require_animation ? "动图评分" : "静态评分") + " · " + esc(formatSvgScoreBreakdown(mt)) + " · " : ""}${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}` : ""}</span>
               <span>首字 ${fmtMs(r.metrics.ttft_ms)} · 总 ${fmtMs(r.metrics.total_ms)}</span>
             </div>
           </div>`;
@@ -5344,7 +5682,7 @@
       const svgGallerySection = svgCardsHtml
         ? `<h3 style="margin:24px 0 12px;">🐦 鹈鹕骑车 SVG 视觉对比画廊</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">${svgCardsHtml}</div>`
         : "";
-      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(app)} 厂商测速报告</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#090d14;color:#edf2fa;padding:28px;max-width:1280px;margin:auto}table{width:100%;border-collapse:collapse;background:#101723;border:1px solid #223047;font-size:13px}th,td{padding:10px 12px;border-bottom:1px solid #1a2536;text-align:left}th{background:#0c121d;color:#94a5be}</style></head><body><h2>${esc(app)} 厂商延迟与指纹比对报告</h2><p style="color:#94a5be;font-size:12px;">时间: ${new Date().toLocaleString()} · 模式: ${esc(state.activePreset)} · 基准: ${esc(baseRes?.provider_name || "-")} · 无密钥脱敏版</p><table><thead><tr><th>厂商</th><th>探针 / 轮次</th><th>模型</th><th>首字 TTFT</th><th>总耗时</th><th>输出 TPS &amp; 口径</th><th>协议哈希</th><th>指纹 / 质量结论</th></tr></thead><tbody>${rows}</tbody></table>${svgGallerySection}</body></html>`;
+      const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(app)} 厂商测速报告</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#090d14;color:#edf2fa;padding:28px;max-width:1280px;margin:auto}table{width:100%;border-collapse:collapse;background:#101723;border:1px solid #223047;font-size:13px}th,td{padding:10px 12px;border-bottom:1px solid #1a2536;text-align:left}th{background:#0c121d;color:#94a5be}</style></head><body><h2>${esc(app)} 厂商延迟与指纹比对报告</h2><p style="color:#94a5be;font-size:12px;">导出于 ${new Date().toLocaleString()} · 测试场景 ${esc(scenarios)} · 基准 ${esc(baseRes?.provider_name || "-")} · 无密钥脱敏版</p><table><thead><tr><th>厂商</th><th>探针 / 轮次</th><th>模型</th><th>首字 TTFT</th><th>总耗时</th><th>输出 TPS &amp; 口径</th><th>协议哈希</th><th>指纹 / 质量结论</th></tr></thead><tbody>${rows}</tbody></table>${svgGallerySection}</body></html>`;
       downloadFile(`${app}-report-${new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")}.html`, html, "text/html;charset=utf-8");
     }
 
@@ -5522,18 +5860,12 @@
     });
     $("selSvgSort").addEventListener("change", (e) => { state.svgSort = e.target.value; renderSvgGallery(); });
     $("btnToggleBlind").addEventListener("click", () => {
-      state.svgBlind = !state.svgBlind;
-      if (state.svgBlind) state.svgBlindOrder = [];
+      if (state.svgBlind) return revealGallery();
+      resetBlindSession();
+      state.svgBlind = true;
       renderSvgGallery();
-      if (state.svgModalPid) openSvgModal(state.svgModalPid);
-      showToast(state.svgBlind ? "已进入盲测模式，作品顺序已随机洗牌" : "已退出盲测模式，揭晓全部厂商", "info", 2400);
     });
-    $("btnRevealBlind").addEventListener("click", () => {
-      state.svgBlind = false;
-      renderSvgGallery();
-      if (state.svgModalPid) openSvgModal(state.svgModalPid);
-      showToast("已揭晓全部厂商与模型名称", "success", 2400);
-    });
+    $("btnRevealBlind").addEventListener("click", revealGallery);
     $("btnRunPelicanFromGallery").addEventListener("click", () => {
       applyPreset("pelican");
       runBatch([...state.selectedIds]);
@@ -5652,6 +5984,36 @@
       renderAll();
     });
 
+    $("selRankScope").addEventListener("change", e => {
+      state.rankScope = e.target.value;
+      state.diffA = getBaselineId();
+      renderAll();
+    });
+
+    function markKpi() {
+      const selected = state.activeTab === "fingerprint" ? "fingerprint" : state.activeTab === "overview"
+        ? (state.filter === "fail" ? "availability" : state.sortKey) : "";
+      for (const tile of document.querySelectorAll("[data-kpi]")) tile.classList.toggle("current", tile.dataset.kpi === selected);
+    }
+    document.querySelector(".kpis").addEventListener("click", e => {
+      const key = e.target.closest("[data-kpi]")?.dataset.kpi;
+      if (!key) return;
+      if (key === "fingerprint") {
+        switchTab("fingerprint");
+      } else {
+        const availability = key === "availability";
+        if (!availability) {
+          state.sortKey = key;
+          state.sortDir = key === "output_tps" ? "desc" : "asc";
+        }
+        state.searchQuery = $("inpSearch").value = "";
+        const filter = availability && Object.values(state.results).some(r => !r.ok) && state.filter !== "fail" ? "fail" : "all";
+        switchTab("overview");
+        document.querySelector(`[data-filter="${filter}"]`).click();
+      }
+      if (matchMedia("(max-width: 1219px)").matches) document.querySelector(".tabs").scrollIntoView({block:"start"});
+    });
+
     document.querySelectorAll("#filterChips .fchip").forEach(ch => {
       ch.addEventListener("click", () => {
         document.querySelectorAll("#filterChips .fchip").forEach(x => {
@@ -5659,6 +6021,8 @@
           x.setAttribute("aria-pressed", String(x === ch));
         });
         state.filter = ch.dataset.filter;
+        markKpi();
+        document.querySelector(".board .table-wrap").scrollTop = 0;
         renderTable();
       });
     });
@@ -5723,7 +6087,7 @@
     $("btnReload").addEventListener("click", loadProviders);
     $("btnSyncModels").addEventListener("click", () => syncProviderModels(""));
     $("btnExportHtml").addEventListener("click", exportStandaloneHtml);
-    $("btnExportJson").addEventListener("click", () => downloadFile(`${app}-bench-${Date.now()}.json`, JSON.stringify({ app, exported_at: new Date().toISOString(), results: state.results }, null, 2), "application/json"));
+    $("btnExportJson").addEventListener("click", () => downloadFile(`${app}-bench-${Date.now()}.json`, JSON.stringify({ app, exported_at: new Date().toISOString(), baseline_id: getBaselineId(), results: state.results, round_history: state.roundHistory }, null, 2), "application/json"));
     $("btnTheme").addEventListener("click", () => {
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
@@ -5795,6 +6159,8 @@
       if (hasActiveTests() || state.viewingHistoryId !== "current" || !Object.keys(state.results).length) return;
       if (!confirm("清空当前测试结果？已保存的历史快照会保留。")) return;
       state.results = {}; state.roundHistory = {}; state.liveState = {}; state.mtResults = {};
+      $("batchSummary").hidden = true;
+      resetBlindSession();
       state.viewingHistoryId = "current";
       if ($("selHistory")) $("selHistory").value = "current";
       closeSvgModal(); closeDrawer(); saveStateToStorage(false); renderAll();
@@ -5812,6 +6178,8 @@
         const key = th.dataset.sort;
         if (state.sortKey === key) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
         else { state.sortKey = key; state.sortDir = (key === "output_tps" || key === "similarity") ? "desc" : "asc"; }
+        markKpi();
+        document.querySelector(".board .table-wrap").scrollTop = 0;
         renderTable();
       });
     });
@@ -5893,6 +6261,7 @@
     syncSvgSandboxUi();
     restoreMtOpPoint();
     restoreStateFromStorage();
+    refreshLegacySvgScores();
     loadProviders();
     loadCustomBank();
   </script>
