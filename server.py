@@ -10,6 +10,7 @@ from __future__ import annotations
 import adapters
 import svg_motion
 import copy
+import errno
 import hashlib
 import html
 import json
@@ -62,6 +63,7 @@ _PROVIDER_MODELS_LOCK = threading.Lock()
 _APP_CONFIG_LOCK = threading.RLock()
 _CUSTOM_BANK_LOCK = threading.Lock()
 _MODELTRACE_LOCK = threading.RLock()
+_FILE_REPLACE_LOCK = threading.Lock()
 _MODELTRACE_META_CACHE: tuple[tuple, dict[str, Any]] | None = None
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MODELTRACE_REPO = "xqy2006/ModelTrace"
@@ -147,7 +149,7 @@ PROBES: dict[str, dict[str, Any]] = {
     "pelican_svg": {
         "id": "pelican_svg",
         "name": "🐦 鹈鹕骑车 SVG 测试 (防降智)",
-        "description": "经典 Simon Willison「鹈鹕骑自行车」SVG 测试：默认使用纯 SMIL/CSS 动画提示词，支持切换静态预设或自定义修改（含可选 JS 沙箱播放），动图按结构 65 分、动画 35 分评分，静态图按结构 100 分评分。",
+        "description": "默认使用 SMIL/CSS 动画提示词，可切换静态预设或自定义提示词。自动分析只衡量图形结构，动画单独检测。放大作品可按画面和动作手动评分。画面和动作请看预览。",
         "instructions": (
             "You are an expert vector illustrator and SVG engineer. "
             "Output ONLY a single, complete, self-contained, valid <svg ...>...</svg> markup with an explicit viewBox. "
@@ -1322,10 +1324,22 @@ def safe_write_bytes(path: Path, data: bytes) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp")
     try:
         tmp.write_bytes(data)
-        try:
-            tmp.replace(path)
-        except OSError:
-            path.write_bytes(data)
+        # On Windows a concurrent replace can still hold the destination open.
+        # Keep the fallback for cross-volume junctions inside the same lock.
+        with _FILE_REPLACE_LOCK:
+            for delay in (0.01, 0.03, 0.09, 0):
+                try:
+                    tmp.replace(path)
+                    break
+                except PermissionError:
+                    if os.name != "nt" or not delay:
+                        raise
+                    time.sleep(delay)
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) != 17 and exc.errno != errno.EXDEV:
+                        raise
+                    path.write_bytes(data)
+                    break
     finally:
         if tmp.exists():
             try:
@@ -1668,7 +1682,7 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
         normalized_from = "html_escaped"
         m = _first_svg(candidate)
     has_open = bool(re.search(r"<svg\b", candidate, re.I))
-    mode = {"score_version": 3, "require_animation": require_animation}
+    mode = {"score_version": 4, "require_animation": require_animation}
     if not m:
         if has_open:
             err_msg = "SVG 未闭合（可能触发截断或超长）"
@@ -1877,24 +1891,13 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
         if structure > cap:
             score_breakdown["cap"] = cap - structure
             structure = cap
-        if require_animation:
-            # A complex animation can still draw the wrong subject. Keep this
-            # code-only reference score below 74 and weight declarations lightly.
-            score_breakdown = {
-                "structure": round(structure * 0.55),
-                "animation": 8 if has_animation else 0,
-                "loop": 6 if motion["has_loop"] else 0,
-                "targets": 2 * min(2, max(0, motion["animation_targets"] - 1)),
-            }
-        score = sum(score_breakdown.values())
+        # Playback is a separate diagnostic, never a bonus for structural complexity.
+        score = structure
 
         if not visible:
             tier, tier_class = "F 无可见图形", "red"
         elif require_animation and not has_animation:
-            if score >= 45:
-                tier, tier_class = "B 静态无动画", "amber"
-            else:
-                tier, tier_class = "C 极简·无动画", "red"
+            tier, tier_class = "无动画信号", "amber"
         elif score >= 85:
             tier, tier_class = "S 高复杂", "green"
         elif score >= 68:
@@ -2121,8 +2124,8 @@ def evaluate_probe_checks(
             "detail": f"{meta['curves']}曲线 / {meta['colors']}色" + (f" / {meta['gradients']}渐变" if meta["gradients"] else ""),
         })
         checks.append({
-            "name": "SVG 动图评分" if req_anim else "SVG 结构评分",
-            "passed": meta["score"] >= 55 and (not req_anim or meta["has_animation"]),
+            "name": "SVG 结构复杂度",
+            "passed": meta["score"] >= 55,
             "detail": f"{meta['score']}分 · {meta['tier']}",
         })
         if req_anim:
@@ -3827,9 +3830,11 @@ class BenchmarkHandler(BaseHTTPRequestHandler):
             if require_animation is not None and not isinstance(require_animation, bool):
                 self.send_json({"ok": False, "error": "require_animation must be boolean"}, status=400)
                 return
+            meta = extract_and_analyze_svg(output_text, require_animation=bool(require_animation))
             self.send_json({
                 "ok": True,
-                "svg_meta": extract_and_analyze_svg(output_text, require_animation=require_animation),
+                "svg_meta": meta,
+                "probe_checks": evaluate_probe_checks("pelican_svg", output_text, svg_meta=meta),
             })
             return
 

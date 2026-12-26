@@ -153,6 +153,13 @@ async function checkBlindGallery(page) {
   assert(await page.isHidden('#btnSvgModalDownload'));
   assert(await page.isHidden('#btnSvgModalCopy'));
   assert.doesNotMatch(await page.innerText('#svgModalBody'), /Demo|首字|源码|tok\/s|图元/);
+  const review = page.locator('#svgModalBody .visual-review');
+  assert.equal(await review.locator('output').innerText(), '待评');
+  for (const [key, value] of Object.entries({pelican:20, bicycle:10, riding:15, composition:20, motion:5})) {
+    await review.locator('[data-criterion=' + key + ']').selectOption(String(value));
+  }
+  assert.equal(await review.locator('output').innerText(), '目评 70/100');
+  assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem(STORAGE_KEY)).results[id].svg_review.motion, chosen), 5);
   const image = await page.locator('#svgModalBody img').elementHandle();
   await page.click('#svgModalBgChips [data-svg-bg=dark]');
   assert(await image.evaluate(el => el.isConnected), 'background switch restarted animation');
@@ -165,6 +172,11 @@ async function checkBlindGallery(page) {
   await page.click('#btnRevealBlind');
   assert.equal(await first.locator('.svg-stage').getAttribute('data-pid'), chosen);
   assert.match(await first.innerText(), /作品 #A · ★ 喜欢/);
+  assert.match(await first.innerText(), /目评 70/);
+  await page.selectOption('#selSvgSort','score');
+  assert.equal(await first.locator('.svg-stage').getAttribute('data-pid'), chosen);
+  await page.selectOption('#selSvgSort','structure');
+  assert.equal(await first.locator('.svg-stage').getAttribute('data-pid'), 'p0');
   await page.selectOption('#selSvgSort','default');
   assert.match(await page.locator('.svg-card').filter({has:page.locator('.svg-stage[data-pid="'+chosen+'"]')}).innerText(), /作品 #A · ★ 喜欢/);
   assert(await page.isVisible('.kpis'));
@@ -221,6 +233,30 @@ async function checkTraceSamples(page) {
   assert.equal(samples.rejection.verdict, 'uncertain');
 }
 
+async function checkProjectLink(page) {
+  const repo = 'https://github.com/jasonjiew/ccswitch-sniffer';
+  const link = page.getByRole('link', { name: /GitHub Star/ });
+  assert.equal(await link.getAttribute('href'), repo);
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  const original = page.viewportSize();
+  for (const width of [320, 390, 768, 1024, original.width]) {
+    await page.setViewportSize({ width, height: original.height });
+    const box = await link.boundingBox();
+    assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width, 'Star link at ' + width);
+    assert((await link.innerText()).includes('Star'));
+  }
+  // The first navigation of a popup must be intercepted at context level.
+  const mockRepo = route => route.fulfill({ contentType: 'text/html', body: '<title>Mock repository</title>' });
+  await page.context().route(repo, mockRepo);
+  const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+  await popup.waitForLoadState();
+  assert.equal(popup.url(), repo);
+  assert.equal(await popup.title(), 'Mock repository');
+  assert.equal(await popup.evaluate(() => window.opener), null);
+  await popup.close();
+  await page.context().unroute(repo, mockRepo);
+}
+
 async function check(page) {
   const errors = [];
   page.setDefaultTimeout(7000);
@@ -248,6 +284,18 @@ async function check(page) {
   });
   await page.goto('http://127.0.0.1:18923/');
   await page.waitForFunction(() => state.customBankLoaded && state.providersLoaded);
+  await checkProjectLink(page);
+  const scores = await page.evaluate(() => {
+    function score(animated, ratings) {
+      return visualScore({ ok: true, probe_id: 'pelican_svg', svg_review: ratings,
+        fingerprint: {svg_meta: {score_version: 4, valid_xml: true, score: 98, require_animation: animated}} });
+    }
+    const all = { pelican: 20, bicycle: 20, riding: 30, composition: 20, motion: 10 };
+    return [score(true, {}), score(true, all), score(true, { ...all, motion: 0 }),
+      score(true, { ...all, motion: 35 }), score(false, { ...all, composition: 30 }),
+      score(true, { pelican: 0, bicycle: 0, riding: 0, composition: 0, motion: 0 })];
+  });
+  assert.deepEqual(scores, [null, 100, 90, null, 100, 0]);
   const tab = name => page.click(`[data-tab="${name}"]`);
   const count = selector => page.locator(selector).count();
   await page.evaluate(data => {
@@ -292,7 +340,8 @@ async function check(page) {
 
   await page.evaluate(() => {
     for (const r of Object.values(state.results)) {
-      state.results[r.provider_id] = { ...r, probe_id: 'pelican_svg', output_text:
+      state.results[r.provider_id] = { ...r, probe_id: 'pelican_svg',
+        fingerprint: { svg_meta: { score_version: 4, valid_xml: true, has_svg: true, require_animation: true, score: 90, tier: 'S', tier_class: 'green', has_animation: true } }, output_text:
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><circle cx="40" cy="30" r="12"><animate attributeName="r" values="12;20;12" dur="2s" repeatCount="indefinite"/></circle></svg>' };
     }
     state.results.p1.output_text = '<!-- <svg></svg> --><svg viewBox="0 0 80 60"><svg width="80" height="60"><style>@keyframes slide { to { transform:translateX(50px) } } .wheel { animation:slide 1.8s linear infinite }</style><circle class="wheel" cx="15" cy="30" r="9"/></svg></svg>';

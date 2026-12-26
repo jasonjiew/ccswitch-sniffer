@@ -501,7 +501,7 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertIsNotNone(done["fingerprint"]["svg_meta"])
         self.assertTrue(done["fingerprint"]["svg_meta"]["valid_xml"])
         self.assertTrue(done["fingerprint"]["svg_meta"]["require_animation"])
-        self.assertEqual(done["fingerprint"]["svg_meta"]["score_breakdown"]["animation"], 0)
+        self.assertNotIn("animation", done["fingerprint"]["svg_meta"]["score_breakdown"])
         self.assertEqual(done["used_prompt"], server.PROBES["pelican_svg"]["prompt"])
         self.assertFalse(next(c["passed"] for c in done["fingerprint"]["probe_checks"] if c["name"] == "纯矢量循环动画"))
 
@@ -893,20 +893,19 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertTrue(smil_meta["has_animation"], smil_meta)
         self.assertEqual(smil_meta["smil_anims"], 2)
         self.assertFalse(smil_meta["has_script"])
-        self.assertGreater(smil_meta["score_breakdown"].get("animation", 0), 0, smil_meta)
+        self.assertEqual(smil_meta["score_version"], 4)
         checks = server.evaluate_probe_checks("pelican_svg_anim", smil_svg)
         self.assertEqual(len(checks), 8, checks)
         self.assertTrue(all(c["passed"] for c in checks[:5] + checks[6:]), checks)
 
-        # Static SVG under pelican_svg_anim is capped at 65, flagged as static, and scores below SMIL version
+        # Requiring animation changes motion checks, never the structural score.
         static_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450">' + base_svg_inner + '</svg>'
         st_anim_meta = server.extract_and_analyze_svg(static_svg, require_animation=True)
         self.assertFalse(st_anim_meta["has_animation"])
-        self.assertLessEqual(st_anim_meta["score"], 55)
         self.assertIn("无动画", st_anim_meta["tier"])
-        self.assertGreater(smil_meta["score"], st_anim_meta["score"])
+        self.assertEqual(smil_meta["score"], st_anim_meta["score"])
         st_plain_meta = server.extract_and_analyze_svg(static_svg, require_animation=False)
-        self.assertGreaterEqual(st_plain_meta["score"], 55)
+        self.assertEqual(st_plain_meta["score"], st_anim_meta["score"])
 
         # CSS @keyframes bound vs unbound
         css_bound = '<svg viewBox="0 0 600 450"><style>@keyframes spin{to{transform:rotate(360deg)}} .w{animation:spin 1s linear infinite}</style><circle class="w" cx="100" cy="100" r="20"/></svg>'
@@ -1010,13 +1009,14 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         loop = score(circle(anim))
         self.assertTrue(once["has_animation"])
         self.assertFalse(once["has_loop"])
-        self.assertEqual(once["score_breakdown"]["loop"], 0)
-        self.assertGreater(loop["score"], once["score"])
-        self.assertEqual(score(circle(anim * 4))["score_breakdown"]["targets"], 0)
+        self.assertEqual(loop["score"], once["score"])
+        for n in (1, 3, 100):
+            still = score(circle('') * n)
+            moving = score(circle(anim) * n)
+            self.assertEqual(moving["score_breakdown"], still["score_breakdown"])
+            self.assertEqual(moving["animation_targets"], n)
+            self.assertTrue(moving["has_loop"])
         self.assertEqual(score(circle(anim * 40))["score"], loop["score"])
-        self.assertEqual(loop["score_breakdown"]["structure"], score(circle(''))["score_breakdown"]["structure"])
-        self.assertEqual(score(circle(anim) * 3)["score_breakdown"]["targets"], 4)
-        self.assertLessEqual(score(circle(anim) * 100)["score"], 73)
         for src in ('', '<svg>', '<svg><g></svg>', '<svg></svg>', '<svg>' + circle('') * 300 + '</svg>'):
             for animated in (True, False):
                 meta = server.extract_and_analyze_svg(src, require_animation=animated)
