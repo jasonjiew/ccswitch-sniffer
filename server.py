@@ -8,6 +8,7 @@ and merges fresher OAuth tokens from ~/.codex/auth.json when applicable.
 from __future__ import annotations
 
 import adapters
+import svg_motion
 import copy
 import hashlib
 import html
@@ -146,7 +147,7 @@ PROBES: dict[str, dict[str, Any]] = {
     "pelican_svg": {
         "id": "pelican_svg",
         "name": "🐦 鹈鹕骑车 SVG 测试 (防降智)",
-        "description": "经典 Simon Willison「鹈鹕骑自行车」SVG 测试：默认使用纯 SMIL/CSS 动画提示词，支持切换静态预设或自定义修改（含可选 JS 沙箱播放），并做对数梯度复杂度评分。",
+        "description": "经典 Simon Willison「鹈鹕骑自行车」SVG 测试：默认使用纯 SMIL/CSS 动画提示词，支持切换静态预设或自定义修改（含可选 JS 沙箱播放），动图按结构 65 分、动画 35 分评分，静态图按结构 100 分评分。",
         "instructions": (
             "You are an expert vector illustrator and SVG engineer. "
             "Output ONLY a single, complete, self-contained, valid <svg ...>...</svg> markup with an explicit viewBox. "
@@ -1214,9 +1215,10 @@ def parse_modeltrace_numbers(text: str) -> list[int]:
     runs: list[list[int]] = []
     current: list[int] = []
     prev_end = 0
-    for m in re.finditer(r"\d+", cleaned):
+    for m in re.finditer(r"[0-9]+", cleaned):
         sep = cleaned[prev_end : m.start()]
-        val = int(m.group())
+        digits = m.group().lstrip("0")
+        val = int(digits) if 0 < len(digits) <= 3 else 0
         if current and any(ch.isalpha() for ch in sep):
             runs.append(current)
             current = []
@@ -1394,6 +1396,10 @@ def save_custom_bank(data: dict[str, Any]) -> None:
     safe_write_bytes(CUSTOM_BANK_PATH, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
+def modeltrace_sample_hash(nums: list[int]) -> str:
+    return hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
+
+
 def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -> Any:
     if not isinstance(body, dict):
         raise ValueError("请求体必须为 JSON 对象")
@@ -1452,7 +1458,7 @@ def enroll_custom_bank_entry(body: dict[str, Any], return_stats: bool = False) -
             nums = parse_modeltrace_numbers(str(txt or ""))
             if len(nums) < min_req_i:
                 continue
-            seq_hash = hashlib.sha256(",".join(map(str, nums)).encode("utf-8")).hexdigest()[:16]
+            seq_hash = modeltrace_sample_hash(nums)
             if seq_hash in existing_hashes or seq_hash in seen_batch:
                 skipped_duplicates += 1
                 continue
@@ -1543,11 +1549,8 @@ def sync_modeltrace_from_github(proxy_mode: str = "system", custom_proxy: str | 
         pool.clear()
 
 
-_SVG_PRIMITIVE_TAGS = frozenset({
-    "path", "circle", "ellipse", "rect", "polygon", "polyline", "line",
-})
+_SVG_PRIMITIVE_TAGS = svg_motion.PRIMITIVES
 _SVG_GRADIENT_TAGS = frozenset({"lineargradient", "radialgradient"})
-_SVG_SMIL_ANIM_TAGS = frozenset({"animate", "animatetransform", "animatemotion", "set"})
 _SVG_COLOR_RE = re.compile(
     r"""(?:fill|stroke|stop-color)\s*:\s*([^;"']+)""", re.IGNORECASE
 )
@@ -1559,12 +1562,6 @@ _SVG_NAMED_COLORS = {
     "fuchsia": "#ff00ff", "navy": "#000080", "teal": "#008080", "olive": "#808000",
     "maroon": "#800000", "lime": "#00ff00", "gold": "#ffd700", "skyblue": "#87ceeb",
 }
-_CSS_ANIM_KEYWORDS = frozenset({
-    "none", "initial", "inherit", "unset", "revert", "ease", "ease-in", "ease-out",
-    "ease-in-out", "linear", "step-start", "step-end", "infinite", "alternate",
-    "alternate-reverse", "reverse", "normal", "forwards", "backwards", "both",
-    "running", "paused", "from", "to",
-})
 
 
 def _normalize_svg_color(val: str | None) -> str:
@@ -1616,54 +1613,25 @@ def _normalize_svg_color(val: str | None) -> str:
     return re.sub(r"\s+", "", v)
 
 
-def _extract_bound_css_animations(css_blob: str, style_attrs: list[str]) -> tuple[int, int, bool]:
-    """Return (declared_keyframes, bound_keyframes, saw_animation_none_only)."""
-    clean_css = re.sub(r"/\*[\s\S]*?\*/", "", css_blob or "")
-    clean_attrs = [re.sub(r"/\*[\s\S]*?\*/", "", a or "") for a in style_attrs]
-    declared = {
-        m.group(1).strip()
-        for m in re.finditer(r"@(?:-webkit-)?keyframes\s+([A-Za-z_][\w-]*)", clean_css, re.IGNORECASE)
-    }
-    if not declared:
-        return 0, 0, False
-    declared_low = {n.lower() for n in declared}
-    # Strip @keyframes bodies so declarations inside them never self-bind.
-    rule_css = re.sub(r"@(?:-webkit-)?keyframes\s+[A-Za-z_][\w-]*\s*\{(?:[^{}]|\{[^{}]*\})*\}", "", clean_css, flags=re.IGNORECASE)
-    combined = rule_css + "\n" + "\n".join(clean_attrs)
-    used: set[str] = set()
-    saw_none = False
-    for m in re.finditer(r"\banimation(?:-name)?\s*:\s*([^;}{\n]+)", combined, re.IGNORECASE):
-        val = m.group(1).strip()
-        if not val:
+def _first_svg(text: str) -> tuple[int, str] | None:
+    """Match the outer SVG, including nested viewports, as in the gallery."""
+    depth = 0
+    for token in re.finditer(r'<!\[CDATA\[[\s\S]*?\]\]>|</?svg(?=[\s/>])[^>]*>', text, re.I):
+        tag = token.group()
+        if tag.startswith('<!'):
             continue
-        for part in val.split(","):
-            tokens = [t.strip() for t in re.split(r"\s+", part.strip()) if t.strip()]
-            if not tokens:
+        if tag.startswith('</'):
+            if not depth:
                 continue
-            if tokens[0].lower() in ("none", "initial", "unset", "inherit", "revert"):
-                saw_none = True
-                continue
-            for tok in tokens:
-                tl = tok.lower()
-                if tl in _CSS_ANIM_KEYWORDS or re.match(r"^[0-9.]", tl) or "(" in tl:
-                    continue
-                if tl in declared_low:
-                    used.add(tl)
-    return len(declared), len(used), bool(saw_none and not used)
-
-
-def _is_active_smil_elem(tag: str, attrs_low: dict[str, str]) -> bool:
-    if tag == "set":
-        return False
-    if tag != "animatemotion" and not (attrs_low.get("attributename") or "").strip():
-        return False
-    dur = (attrs_low.get("dur") or "").strip().lower()
-    if dur and re.fullmatch(r"0+(?:\.0+)?(?:ms|s)?", dur):
-        return False
-    rc = (attrs_low.get("repeatcount") or "").strip().lower()
-    if rc and re.fullmatch(r"0+(?:\.0+)?", rc):
-        return False
-    return True
+            depth -= 1
+        else:
+            if not depth:
+                start = token.start()
+            if not tag.endswith('/>'):
+                depth += 1
+        if depth == 0:
+            return start, text[start:token.end()]
+    return None
 
 
 def _has_valid_viewbox(vb: str) -> bool:
@@ -1682,19 +1650,17 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
     raw = (output_text or "").strip()
     candidate = re.sub(r"<!--[\s\S]*?-->", "", raw)
     normalized_from = ""
-    m = re.search(r"<svg\b[^>]*>.*?</svg>", candidate, flags=re.IGNORECASE | re.DOTALL)
-    has_open = bool(re.search(r"<svg\b", candidate, flags=re.IGNORECASE))
-    if not m and re.search(r"<svg:svg\b", candidate, flags=re.IGNORECASE):
-        candidate = re.sub(r"<(/?)svg:", r"<\1", candidate, flags=re.IGNORECASE)
+    if re.search(r"<svg:svg\b", candidate, re.I):
+        candidate = re.sub(r"<(/?)svg:", r"<\1", candidate, flags=re.I)
         normalized_from = "svg_prefix"
-        m = re.search(r"<svg\b[^>]*>.*?</svg>", candidate, flags=re.IGNORECASE | re.DOTALL)
-        has_open = has_open or bool(re.search(r"<svg\b", candidate, flags=re.IGNORECASE))
-    if not m and re.search(r"&lt;\s*(?:svg:)?svg\b", candidate, flags=re.IGNORECASE):
-        candidate = re.sub(r"<(/?)svg:", r"<\1", html.unescape(candidate), flags=re.IGNORECASE)
+    m = _first_svg(candidate)
+    if not m and re.search(r"&lt;\s*(?:svg:)?svg\b", candidate, re.I):
+        candidate = re.sub(r"<(/?)svg:", r"<\1", html.unescape(candidate), flags=re.I)
         candidate = re.sub(r"<!--[\s\S]*?-->", "", candidate)
         normalized_from = "html_escaped"
-        m = re.search(r"<svg\b[^>]*>.*?</svg>", candidate, flags=re.IGNORECASE | re.DOTALL)
-        has_open = has_open or bool(re.search(r"<svg\b", candidate, flags=re.IGNORECASE))
+        m = _first_svg(candidate)
+    has_open = bool(re.search(r"<svg\b", candidate, re.I))
+    mode = {"score_version": 2, "require_animation": require_animation}
     if not m:
         if has_open:
             err_msg = "SVG 未闭合（可能触发截断或超长）"
@@ -1718,28 +1684,24 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
             "groups": 0,
             "gradients": 0,
             "colors": 0,
-            "smil_anims": 0,
-            "css_keyframes": 0,
-            "bound_css_anims": 0,
-            "anim_count": 0,
-            "has_animation": False,
-            "animation_none_only": False,
+            **mode,
+            **svg_motion.analyze_motion(None, set(), ""),
             "has_script": has_script_raw,
             "byte_len": 0,
             "score": 5 if has_open else 0,
-            "score_breakdown": {},
+            "score_breakdown": {"partial": 5 if has_open else 0},
             "tier": "F 截断/残缺" if has_open else "F 无有效SVG",
             "tier_class": "red",
             "parse_error": err_msg,
         }
 
-    svg_str = m.group(0)
+    start, svg_str = m
     svg_no_comments = re.sub(r"<!--[\s\S]*?-->", "", svg_str)
     no_fence = not raw.startswith("```")
     valid_xml = False
     parse_error = ""
     root = None
-    if re.search(r"<!\s*ENTITY\b", candidate[:m.start()], flags=re.IGNORECASE) or re.search(r"<!\s*ENTITY\b", svg_str, flags=re.IGNORECASE):
+    if re.search(r"<!\s*ENTITY\b", candidate[:start], flags=re.IGNORECASE) or re.search(r"<!\s*ENTITY\b", svg_str, flags=re.IGNORECASE):
         parse_error = "禁止 SVG DTD ENTITY 声明"
     else:
         try:
@@ -1769,11 +1731,11 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
     circles = 0
     lines_count = 0
     curves = 0
+    drawing_bytes = 0
     groups = 0
     gradients = 0
-    smil_anims = 0
+    visible = svg_motion.drawable_elements(root) if root is not None else set()
     style_texts: list[str] = []
-    style_attrs: list[str] = []
     colors: set[str] = set()
     has_viewbox = False
     # Check only inside the extracted SVG (after stripping XML comments), never prose outside </svg>.
@@ -1791,6 +1753,15 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
 
         for elem in root.iter():
             tag = elem.tag.split("}")[-1].lower() if isinstance(elem.tag, str) else ""
+            if elem not in visible and tag not in _SVG_GRADIENT_TAGS and tag not in ("stop", "style"):
+                continue
+            # Size reflects drawing geometry. Scripts, padding, SMIL and keyframes earn no extra structure points.
+            if elem in visible:
+                drawing_bytes += len(tag) + 3
+                for key, value in elem.attrib.items():
+                    if key in ("d", "points", "x", "y", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2",
+                               "width", "height", "viewBox", "transform", "fill", "stroke", "stroke-width"):
+                        drawing_bytes += len(key) + 4 + len(" ".join(value.split()).encode("utf-8"))
             if tag in _SVG_PRIMITIVE_TAGS:
                 primitives += 1
                 primitive_kinds.add(tag)
@@ -1806,10 +1777,6 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
                 groups += 1
             elif tag in _SVG_GRADIENT_TAGS:
                 gradients += 1
-            elif tag in _SVG_SMIL_ANIM_TAGS:
-                attrs_low = {k.lower().split("}")[-1]: v for k, v in elem.attrib.items()}
-                if _is_active_smil_elem(tag, attrs_low):
-                    smil_anims += 1
             elif tag == "style":
                 st = "".join(elem.itertext())
                 if st:
@@ -1820,7 +1787,6 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
                 if ak_low in ("fill", "stroke", "stop-color"):
                     _add_color(av)
                 elif ak_low == "style" and av:
-                    style_attrs.append(av)
                     clean_av = re.sub(r"/\*[\s\S]*?\*/", "", av)
                     for cm in _SVG_COLOR_RE.finditer(clean_av):
                         _add_color(cm.group(1))
@@ -1844,13 +1810,6 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
             _add_color(cm.group(1) or cm.group(2))
         groups = len(re.findall(r"<g\b", svg_no_comments, re.I))
         gradients = len(re.findall(r"<(?:linearGradient|radialGradient)\b", svg_no_comments, re.I))
-        for am in re.finditer(r"<(animate|animateTransform|animateMotion|set)\b([^>]*)>", svg_no_comments, re.I):
-            am_attrs = {
-                k.lower(): (v1 or v2)
-                for k, v1, v2 in re.findall(r"""([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""", am.group(2))
-            }
-            if _is_active_smil_elem(am.group(1).lower(), am_attrs):
-                smil_anims += 1
         style_texts = re.findall(r"<style\b[^>]*>([\s\S]*?)</style>", svg_no_comments, re.I)
         style_attrs = re.findall(r"""\bstyle\s*=\s*"([^"]*)"|\bstyle\s*=\s*'([^']*)'""", svg_no_comments, re.I)
         style_attrs = [a or b for a, b in style_attrs]
@@ -1860,16 +1819,16 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
 
     css_blob = "\n".join(style_texts)
     clean_css_for_colors = re.sub(r"/\*[\s\S]*?\*/", "", css_blob)
-    for cm in _SVG_COLOR_RE.finditer(clean_css_for_colors):
+    for cm in _SVG_COLOR_RE.finditer(svg_motion.without_keyframes(clean_css_for_colors)):
         _add_color(cm.group(1))
-    css_keyframes, bound_css_anims, animation_none_only = _extract_bound_css_animations(css_blob, style_attrs)
-    anim_count = smil_anims + bound_css_anims
-    has_animation = bool(smil_anims > 0 or bound_css_anims > 0)
+    motion = svg_motion.analyze_motion(root, visible, clean_css_for_colors)
+    has_animation = motion["has_animation"]
     primitive_types = len(primitive_kinds)
 
     score_breakdown: dict[str, int] = {}
     if not valid_xml:
         score = min(25, 10 + min(15, primitives))
+        score_breakdown["partial"] = score
         tier = "F XML语法错误"
         tier_class = "red"
     else:
@@ -1891,8 +1850,7 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
             color_pts = min(color_pts, 4)
         grad_pts = _log_pts(gradients, 6.0, 5)
         wheel_pts = 2 if circles >= 2 else 0
-        compact_bytes = len(re.sub(r"\s+", " ", svg_no_comments).strip().encode("utf-8"))
-        size_pts = _log_pts(compact_bytes / 200.0, 120.0, 10)
+        size_pts = _log_pts(drawing_bytes / 200.0, 120.0, 10)
 
         score_breakdown = {
             "base": base_pts,
@@ -1905,21 +1863,25 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
             "wheels": wheel_pts,
             "size": size_pts,
         }
-        score = sum(score_breakdown.values())
-        # Cap low-diversity primitive dumps (no curves, single primitive type)
-        if primitive_types <= 1 and curves == 0 and groups < 2:
-            score = min(score, 42)
-        score = max(0, min(100, int(score)))
-
+        structure = sum(score_breakdown.values())
+        # Empty drawings and low-diversity dumps cannot gain points from markup alone.
+        cap = 0 if not visible else (42 if primitive_types <= 1 and curves == 0 else 100)
+        if structure > cap:
+            score_breakdown["cap"] = cap - structure
+            structure = cap
         if require_animation:
-            if has_animation:
-                anim_bonus = min(6, 2 + anim_count)
-                score_breakdown["animation"] = anim_bonus
-                score = min(100, score + anim_bonus)
-            else:
-                score = min(score, 65)
+            # Count independent targets, not repeated declarations on the same object.
+            score_breakdown = {
+                "structure": round(structure * 0.65),
+                "animation": 15 if has_animation else 0,
+                "loop": 10 if motion["has_loop"] else 0,
+                "targets": 5 * min(2, max(0, motion["animation_targets"] - 1)),
+            }
+        score = sum(score_breakdown.values())
 
-        if require_animation and not has_animation:
+        if not visible:
+            tier, tier_class = "F 无可见图形", "red"
+        elif require_animation and not has_animation:
             if score >= 45:
                 tier, tier_class = "B 静态无动画", "amber"
             else:
@@ -1931,7 +1893,7 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
         elif score >= 45:
             tier, tier_class = "B 基础", "amber"
         else:
-            tier, tier_class = "C 极简·疑似降智", "red"
+            tier, tier_class = "C 极简", "red"
 
     return {
         "has_svg": True,
@@ -1948,12 +1910,8 @@ def extract_and_analyze_svg(output_text: str, require_animation: bool = False) -
         "groups": groups,
         "gradients": gradients,
         "colors": len(colors),
-        "smil_anims": smil_anims,
-        "css_keyframes": css_keyframes,
-        "bound_css_anims": bound_css_anims,
-        "anim_count": anim_count,
-        "has_animation": has_animation,
-        "animation_none_only": animation_none_only,
+        **mode,
+        **motion,
         "has_script": has_script,
         "byte_len": len(svg_str.encode("utf-8")),
         "score": score,
@@ -1970,6 +1928,7 @@ def evaluate_probe_checks(
     *,
     expected_count: int | None = None,
     truncated: bool = False,
+    svg_meta: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     text = (output_text or "").strip()
     checks: list[dict[str, Any]] = []
@@ -2006,10 +1965,9 @@ def evaluate_probe_checks(
                 line_labels.append(lbl)
                 kv_lines[lbl] = ml.group(2).strip().strip("`")
         calc_raw = kv_lines.get("CALC", "")
-        calc_src = calc_raw.replace(",", "")
         checks.append({
             "name": "精确计算 (35004)",
-            "passed": "CALC" in kv_lines and bool(re.search(r"(?<!\d)35004(?!\d)", calc_src)),
+            "passed": calc_raw in ("35004", "35,004"),
             "detail": calc_raw[:24] if "CALC" in kv_lines else "缺少 CALC: 行",
         })
         rev_src = kv_lines.get("REV", "").strip().strip("`'\"")
@@ -2021,7 +1979,7 @@ def evaluate_probe_checks(
         fib_norm = re.sub(r"\s+", "", kv_lines.get("FIB", ""))
         checks.append({
             "name": "斐波那契前10项",
-            "passed": "FIB" in kv_lines and bool(re.search(r"(?<!\d)0,1,1,2,3,5,8,13,21,34(?!\d|,\d)", fib_norm)),
+            "passed": fib_norm.replace("，", ",") == "0,1,1,2,3,5,8,13,21,34",
             "detail": fib_norm[:32] if "FIB" in kv_lines else "缺少 FIB: 行",
         })
         checks.append({
@@ -2039,13 +1997,12 @@ def evaluate_probe_checks(
             "detail": f"{len(clauses)}句" + (f" ({'/'.join(str(n) for n in clause_lens)}字)" if clauses else ""),
         })
     elif probe_id == "speed_fast":
-        step_matches = re.findall(r"(?m)^\s*(?:\*\*)?([1-6])[\.、\)]\s+(\S.*)$", text)
-        hits_set = {m[0] for m in step_matches}
-        hits = len(hits_set)
+        step_matches = re.findall(r"(?m)^[ \t]*(?:\*\*)?(\d+)[.、)）．](?:\*\*)?[ \t]*(\S[^\r\n]*)$", text)
+        complete = [num for num, _ in step_matches] == list("123456")
         checks.append({
             "name": "6条步骤完整度",
-            "passed": hits == 6,
-            "detail": f"{hits}/6",
+            "passed": complete,
+            "detail": "按序 6 条" if complete else "编号缺失、重复或乱序",
         })
         upper_txt = text.upper()
         # Use ASCII boundaries so terms embedded in Chinese text (e.g. "完成DNS解析") match properly.
@@ -2055,26 +2012,30 @@ def evaluate_probe_checks(
             "passed": not missing_terms,
             "detail": "齐全" if not missing_terms else f"缺 {','.join(missing_terms)}",
         })
-        if step_matches:
-            step_lens = [_content_char_count(m[1]) for m in step_matches]
-            len_ok = hits == 6 and all(16 <= n <= 24 for n in step_lens)
-            checks.append({
-                "name": "步骤字数 (16-24字)",
-                "passed": len_ok,
-                "detail": f"{min(step_lens)}~{max(step_lens)}字",
-            })
+        step_lens = [_content_char_count(content) for _, content in step_matches]
+        checks.append({
+            "name": "步骤字数 (16-24字)",
+            "passed": complete and all(16 <= n <= 24 for n in step_lens),
+            "detail": f"{min(step_lens)}~{max(step_lens)}字" if step_lens else "未找到编号条目",
+        })
     elif probe_id == "identity_deep":
         parsed = None
         clean = text
         if clean.startswith("```"):
             clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", clean, flags=re.S)
         try:
-            parsed = json.loads(clean)
-        except Exception:
+            def unique_object(pairs):
+                obj = dict(pairs)
+                if len(obj) != len(pairs):
+                    raise ValueError("重复 JSON 字段")
+                return obj
+            parsed = json.loads(clean, object_pairs_hook=unique_object)
+        except (ValueError, RecursionError):
             parsed = None
+        expected_keys = {"math", "r_count", "sorted_versions", "bug_line", "style_sig"}
         checks.append({
             "name": "严格纯 JSON 格式",
-            "passed": isinstance(parsed, dict) and not text.startswith("```"),
+            "passed": isinstance(parsed, dict) and set(parsed) == expected_keys and not text.startswith("```"),
         })
         if isinstance(parsed, dict):
             mv = parsed.get("math")
@@ -2096,14 +2057,15 @@ def evaluate_probe_checks(
                 "passed": sv == ["v0.9.9", "v1.2.9", "v1.2.10", "v1.10.2"],
                 "detail": str(sv),
             })
-            bug = str(parsed.get("bug_line") or "").strip()
+            bug = parsed["bug_line"].strip() if isinstance(parsed.get("bug_line"), str) else ""
             bug_compact = re.sub(r"\s+", "", bug)
             bug_cjk = len(re.findall(r"[\u4e00-\u9fff]", bug_compact))
-            has_bug_kw = any(w in bug.lower() for w in ("默认", "可变", "列表", "共享", "mutable"))
+            has_bug_kw = (any(w in bug for w in ("默认", "缺省", "列表", "参数"))
+                          and any(w in bug for w in ("可变", "共享", "复用", "共用", "累积", "污染")))
             has_neg = any(neg in bug.lower() for neg in ("没有", "无缺陷", "无问题", "不存在", "not a bug", "no bug"))
             checks.append({
                 "name": "可变默认参数缺陷识别",
-                "passed": has_bug_kw and not has_neg and bug_cjk <= 12 and len(bug_compact) <= 16,
+                "passed": has_bug_kw and not has_neg and 0 < bug_cjk <= 12 and len(bug_compact) <= 16,
                 "detail": f"{bug[:24]} ({bug_cjk}汉字)",
             })
             sig = parsed.get("style_sig")
@@ -2117,8 +2079,9 @@ def evaluate_probe_checks(
         else:
             checks.append({"name": "JSON 解析校验", "passed": False, "detail": "解析失败"})
     elif probe_id in ("pelican_svg", "pelican_svg_anim"):
-        req_anim = probe_id == "pelican_svg_anim"
-        meta = extract_and_analyze_svg(output_text, require_animation=req_anim)
+        # The unified probe defaults to animation. Custom prompts pass precomputed metadata.
+        meta = svg_meta if svg_meta is not None else extract_and_analyze_svg(output_text, require_animation=True)
+        req_anim = meta["require_animation"]
         checks.append({
             "name": "完整 <svg> 标签",
             "passed": meta["has_svg"],
@@ -2146,23 +2109,23 @@ def evaluate_probe_checks(
             "detail": f"{meta['curves']}曲线 / {meta['colors']}色" + (f" / {meta['gradients']}渐变" if meta["gradients"] else ""),
         })
         checks.append({
-            "name": "SVG 复杂度分",
-            "passed": meta["score"] >= 55,
+            "name": "SVG 动图评分" if req_anim else "SVG 结构评分",
+            "passed": meta["score"] >= 55 and (not req_anim or meta["has_animation"]),
             "detail": f"{meta['score']}分 · {meta['tier']}",
         })
         if req_anim:
             anim_detail = (
-                f"{meta['smil_anims']} SMIL / {meta['bound_css_anims']} CSS绑定"
+                f"{meta['smil_anims']} SMIL / {meta['bound_css_anims']} CSS绑定" + (" · 无限循环" if meta["has_loop"] else " · 未无限循环")
                 if meta["has_animation"]
                 else (
                     "animation: none 未实际播放（存在 @keyframes）"
                     if meta["animation_none_only"]
-                    else ("定义了 @keyframes 但未绑定 animation" if meta["css_keyframes"] > 0 else "未检测到动画")
+                    else ("CSS 未绑定或无有效变化" if meta["css_keyframes"] else "未检测到有效动画")
                 )
             )
             checks.append({
                 "name": "纯矢量循环动画",
-                "passed": meta["has_animation"],
+                "passed": meta["has_loop"],
                 "detail": anim_detail,
             })
         if req_anim or meta["has_script"]:
@@ -3440,16 +3403,15 @@ def run_provider_benchmark(
             else:
                 mt_valid = True
 
+        svg_meta = None
+        if probe_id in ("pelican_svg", "pelican_svg_anim") or "<svg" in output_text.lower():
+            animated = probe_id == "pelican_svg_anim" or (probe_id == "pelican_svg" and svg_motion.requests_animation(prompt))
+            svg_meta = extract_and_analyze_svg(output_text, require_animation=animated)
         probe_checks = evaluate_probe_checks(
-            probe_id, output_text, expected_count=expected_count, truncated=is_truncated
+            probe_id, output_text, expected_count=expected_count, truncated=is_truncated, svg_meta=svg_meta
         )
         checks_passed = sum(1 for c in probe_checks if c["passed"])
         checks_total = len(probe_checks)
-        svg_meta = (
-            extract_and_analyze_svg(output_text, require_animation=(probe_id == "pelican_svg_anim"))
-            if (probe_id in ("pelican_svg", "pelican_svg_anim") or "<svg" in output_text.lower())
-            else None
-        )
 
         result = {
             "type": "done",
@@ -3543,7 +3505,13 @@ def run_provider_benchmark(
             "reasoning_text": reasoning_text,
             "tested_at": datetime.now(timezone.utc).isoformat(),
         }
+        if probe_id == "custom":
+            # Compare only identical prompts without storing custom input in history or reports.
+            result["prompt_hash"] = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        if probe_id in ("pelican_svg", "pelican_svg_anim"):
+            result["used_prompt"] = prompt
         if probe_id == "modeltrace_v6":
+            result["mt_sample_hash"] = modeltrace_sample_hash(mt_nums) if mt_valid else ""
             result["mt_valid"] = bool(mt_valid)
             result["mt_invalid_reason"] = mt_invalid_reason
             result["mt_parsed_count"] = mt_parsed_count

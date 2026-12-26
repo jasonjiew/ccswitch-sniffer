@@ -22,6 +22,119 @@ const results = Object.fromEntries(providers.map((p, i) => [p.id, {
   fingerprint: { id_style: 'resp_', protocol_hash: i % 2 ? 'a00f' : 'b00f' },
 }]));
 
+async function checkSimilarity(page) {
+  const audit = await page.evaluate(() => {
+    const blank = { ok: true, probe_id: 'fingerprint_std', output_text: '', fingerprint: {} };
+    const full = { ...blank, returned_model: 'openai/demo', output_text: 'ABC',
+      fingerprint: { id_style: 'resp_hex(24)', event_sequence: ['start', 'delta', 'done'] } };
+    const custom = { ...full, probe_id: 'custom', prompt_hash: 'one' };
+    const reversed = { ...full, fingerprint: { ...full.fingerprint, event_sequence: ['done', 'delta', 'start'] } };
+    const compare = computeOverallSimilarity;
+    return {
+      empty: compare(blank, { ...blank }),
+      asymmetric: compare(blank, full),
+      noEvidence: compare({ ...blank, output_text: 'A' }, { ...blank, output_text: 'A' }),
+      nameOnly: compare({ ...full, fingerprint:{} }, { ...full, fingerprint:{} }),
+      same: compare(full, { ...full, returned_model: 'demo' }),
+      distinct: compare(full, { ...full, output_text: 'XYZ' }),
+      reordered: compare(full, reversed), reverse: compare(reversed, full),
+      incompatible: compare(custom, { ...custom, prompt_hash: 'two' }),
+      truncated: compare(full, { ...full, fingerprint: { ...full.fingerprint, truncated: true } }),
+      different: compare(full, custom),
+      weak: compare({ ...blank, output_text: 'X', fingerprint: {has_reasoning: false} },
+        { ...blank, output_text: 'X', fingerprint: {has_reasoning: true} }),
+    };
+  });
+  for (const id of ['empty', 'asymmetric', 'noEvidence', 'nameOnly', 'incompatible', 'truncated', 'different', 'weak']) {
+    assert.equal(audit[id].combined, null, id);
+  }
+  assert.equal(audit.empty.proto, null);
+  assert.equal(audit.asymmetric.protoConfidence, 'low');
+  assert.equal(audit.weak.proto, 0);
+  assert.equal(audit.same.combined, 100);
+  assert.equal(audit.distinct.text, 0);
+  assert.equal(audit.distinct.combined, 55);
+  assert(audit.reordered.proto < 100);
+  assert.deepEqual(audit.reordered, audit.reverse);
+
+  await page.evaluate(() => {
+    const r = state.results;
+    r.p1 = { ...r.p1, output_text: r.p0.output_text };
+    r.p2 = { ...r.p2, output_text: r.p0.output_text };
+    r.p3 = { ...r.p3, output_text: '' };
+    r.p4 = { ...r.p4, probe_id: 'pelican_svg', output_text: '<svg></svg>',
+      fingerprint: {svg_meta: {score: 97, tier: 'S', tier_class: 'green', valid_xml: true, has_svg: true}} };
+    state.baselineId = 'p0';
+    state.sortKey = 'similarity';
+    state.sortDir = 'desc';
+    renderAll();
+  });
+  const rank = id => page.textContent('tr[data-pid=' + id + '] .rank-cell');
+  assert.equal(await rank('p0'), '–');
+  assert.equal(await rank('p1'), '1');
+  assert.equal(await rank('p2'), '1');
+  assert.equal(await rank('p3'), '–');
+  assert.equal(await rank('p4'), '–');
+  await page.click('[data-star=p1]');
+  assert.equal(await rank('p1'), '–');
+  assert.equal(await rank('p0'), '1');
+  await page.evaluate(data => {
+    state.results = data;
+    state.baselineId = '';
+    state.sortKey = '';
+    state.diffA = state.diffB = '';
+    renderAll();
+  }, results);
+}
+
+async function checkTraceSamples(page) {
+  const samples = await page.evaluate(async () => {
+    const demo = { ...state.results.p0, expected_count: 310, probe_id: 'modeltrace_v6', mt_valid: true };
+    const a = { ...demo, output_text: '10 '.repeat(300) };
+    const b = { ...demo, output_text: '20 '.repeat(300) };
+    const invalid = { ...demo, output_text: '10 '.repeat(120) };
+    const truncated = { ...b, fingerprint: { truncated: true } };
+    const bad = { ...a, mt_valid: false };
+    const invalidScores = [invalid, truncated, bad].map(r => computeOverallSimilarity(r, b).text);
+    const disjoint = computeOverallSimilarity(a, b).text;
+    const identicalDistribution = computeOverallSimilarity(a, { ...a, output_text: '10 '.repeat(220) }).text;
+    const active = state.results.p0, rounds = state.roundHistory.p0;
+    state.roundHistory.p0 = [a, a, b, invalid, truncated, bad];
+    const pooled = state.results.p0 = aggregateRounds(state.roundHistory.p0);
+    const trace = traceSamples(pooled);
+    const pair = computeOverallSimilarity(pooled, b);
+    state.results.p0 = active;
+    state.roundHistory.p0 = rounds;
+    const saved = state.customBank;
+    const cm = {model_id:'demo',counts:trace.counts,sample_rounds:2};
+    state.customBank = {models: {demo: {...cm, sample_hashes:['a','b']}}};
+    const items = trace.items.map((it,i) => ({...it,hash:i ? 'b' : 'a'}));
+    const self = await compareCustomBank(items, 'demo');
+    state.customBank.models.demo.sample_hashes = ['a'];
+    const partial = await compareCustomBank(items, 'demo');
+    state.customBank.models.demo.counts = Array(355).fill(0);
+    const empty = await compareCustomBank(items, 'demo');
+    state.customBank = saved;
+    const rejection = formatModelTraceRejectVerdict({reject_reason:'outside_library_or_incompatible',unknown_probability:0.8}, false);
+    return { invalidScores, pair, self, partial, empty, rejection, disjoint, identicalDistribution, used:trace.items.length,
+      duplicates:trace.duplicateRounds, invalid:trace.invalidRounds, short:trace.droppedRounds };
+  });
+  assert.deepEqual(samples.invalidScores, [null, null, null]);
+  assert.equal(samples.disjoint, 0);
+  assert.equal(samples.identicalDistribution, 100);
+  assert.equal(samples.pair.combined, null);
+  assert(samples.pair.text > 0 && samples.pair.text < 100);
+  assert.equal(samples.used, 2);
+  assert.equal(samples.duplicates, 1);
+  assert.equal(samples.invalid, 2);
+  assert.equal(samples.short, 1);
+  assert.equal(samples.self.match, null);
+  assert.equal(samples.self.overlap, 2);
+  assert.equal(samples.partial.match.usable_numbers, 300);
+  assert.equal(samples.empty.match, null);
+  assert.equal(samples.rejection.verdict, 'uncertain');
+}
+
 async function check(page) {
   const errors = [];
   page.setDefaultTimeout(7000);
@@ -56,6 +169,7 @@ async function check(page) {
     saveStateToStorage(true);
     renderAll();
   }, results);
+  await checkSimilarity(page);
   assert.equal(await count('.matrix-cell'), 0);
   assert.equal(await count('.stream-card'), 0);
   await tab('fingerprint');
@@ -94,10 +208,45 @@ async function check(page) {
       state.results[r.provider_id] = { ...r, probe_id: 'pelican_svg', output_text:
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><circle cx="40" cy="30" r="12"><animate attributeName="r" values="12;20;12" dur="2s" repeatCount="indefinite"/></circle></svg>' };
     }
+    state.results.p1.output_text = '<!-- <svg></svg> --><svg viewBox="0 0 80 60"><svg width="80" height="60"><style>@keyframes slide { to { transform:translateX(50px) } } .wheel { animation:slide 1.8s linear infinite }</style><circle class="wheel" cx="15" cy="30" r="9"/></svg></svg>';
     renderAll();
   });
   await tab('svg');
   assert.equal(await count('#svgGalleryGrid iframe'), 0);
+  // Compare rendered pixels. A nonempty src or an <animate> tag does not mean it plays.
+  async function checkMotion(selector, moving) {
+    const view = page.locator(selector).first();
+    await view.scrollIntoViewIfNeeded();
+    await page.waitForFunction(s => document.querySelector(s)?.naturalWidth > 0, selector);
+    const frame = () => view.screenshot({ animations: 'allow' });
+    const first = await frame();
+    await page.waitForTimeout(210);
+    const second = await frame();
+    await page.waitForTimeout(280);
+    const third = await frame();
+    assert.equal(!first.equals(second) || !first.equals(third), moving, selector + ' motion');
+  }
+  const smil = '#svgGalleryGrid .svg-stage[data-pid=p0] img';
+  const css = '#svgGalleryGrid .svg-stage[data-pid=p1] img';
+  await checkMotion(smil, true);
+  await checkMotion(css, true);
+  await page.click('#btnSvgMotion');
+  await checkMotion(smil, false);
+  await checkMotion(css, false);
+  await tab('overview');
+  await tab('svg');
+  assert.equal(await page.getAttribute('#btnSvgMotion', 'aria-pressed'), 'false');
+  await page.click(css);
+  await checkMotion('#svgModalBody img', false);
+  await page.click('#btnSvgModalMotion');
+  await checkMotion('#svgModalBody img', true);
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#svgReducedMotionBanner');
+  await checkMotion(smil, false);
+  await page.click('#btnSvgMotion');
+  await checkMotion(smil, true);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.check('#chkSvgAllowScript');
   const onlyVisiblePlaying = () => page.waitForFunction(() => {
     const stages = [...document.querySelectorAll('#svgGalleryGrid .svg-stage')];
@@ -176,7 +325,9 @@ async function checkResources(page) {
     }
     if (file === '/api/test/stream') {
       if (++rounds === 2) await pause;
-      return route.fulfill({body:JSON.stringify(round)});
+      // Independent sequences for the pooled test. Replays must not increase the sample count.
+      const output_text = Array.from({length: 310}, (_, i) => 1 + (i * 31 + rounds) % 355).join(' ');
+      return route.fulfill({body:JSON.stringify({...round, output_text})});
     }
     return route.fulfill({status:204});
   });
@@ -231,6 +382,7 @@ async function checkResources(page) {
   releaseSecond();
   await page.waitForFunction(() => state.mtResults.p0?.used_outputs === 1);
   assert.equal(await page.evaluate(() => state.mtResults.p0.is_interim), false);
+  await checkTraceSamples(page);
   await page.click('[data-pid=p0] .btn-single');
   await page.waitForFunction(() => state.mtResults.p0?.used_outputs === 3);
   assert.equal(bankLoads, 1);

@@ -430,7 +430,9 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertGreaterEqual(rich_meta["score"], 55, rich_meta)
         self.assertLess(rich_meta["score"], 85, rich_meta)
         self.assertEqual(sum(rich_meta["score_breakdown"].values()), rich_meta["score"])
-        checks = server.evaluate_probe_checks("pelican_svg", rich_svg)
+        default_checks = server.evaluate_probe_checks("pelican_svg", rich_svg)
+        self.assertFalse(next(c["passed"] for c in default_checks if c["name"] == "纯矢量循环动画"))
+        checks = server.evaluate_probe_checks("pelican_svg", rich_svg, svg_meta=rich_meta)
         self.assertEqual(len(checks), 6)
         self.assertTrue(all(c["passed"] for c in checks), checks)
 
@@ -449,7 +451,7 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         dumb_meta = server.extract_and_analyze_svg(dumb_svg)
         self.assertTrue(dumb_meta["valid_xml"])
         self.assertLess(dumb_meta["score"], 45, dumb_meta)
-        self.assertIn("降智", dumb_meta["tier"])
+        self.assertIn("极简", dumb_meta["tier"])
 
         # Markdown-fenced SVG still extracts cleanly
         fenced = "```svg\n" + dumb_svg + "\n```"
@@ -495,6 +497,10 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertEqual(done["probe_id"], "pelican_svg")
         self.assertIsNotNone(done["fingerprint"]["svg_meta"])
         self.assertTrue(done["fingerprint"]["svg_meta"]["valid_xml"])
+        self.assertTrue(done["fingerprint"]["svg_meta"]["require_animation"])
+        self.assertEqual(done["fingerprint"]["svg_meta"]["score_breakdown"]["animation"], 0)
+        self.assertEqual(done["used_prompt"], server.PROBES["pelican_svg"]["prompt"])
+        self.assertFalse(next(c["passed"] for c in done["fingerprint"]["probe_checks"] if c["name"] == "纯矢量循环动画"))
 
     def test_mid_stream_timeout_and_sse_error_have_error_tag(self):
         provider = dict(id="err1", name="err1", default_model="demo", auth_type="api_key",
@@ -943,6 +949,92 @@ class PelicanSvgAndBugfixTests(unittest.TestCase):
         self.assertTrue(d_def["fingerprint"]["svg_meta"]["has_animation"])
         _, p_ovr = run_pel({"probe_id": "pelican_svg", "prompt": "Draw an animated SVG pelican"})
         self.assertEqual(p_ovr["messages"][0]["content"], "Draw an animated SVG pelican")
+        self.assertTrue(d_def["fingerprint"]["svg_meta"]["has_loop"])
+        self.assertEqual(d_def["fingerprint"]["checks_total"], 8)
+        for prompt, expected in [("Generate an SVG of a pelican riding a bicycle", False),
+                                 ("No animation, draw an SVG", False), ("不要动画", False),
+                                 ("画一张静态 SVG", False), ("画鹈鹕骑车动图", True),
+                                 ("Make both wheels spin", True)]:
+            with self.subTest(prompt=prompt), patch.object(server, "extract_and_analyze_svg", wraps=server.extract_and_analyze_svg) as analyze:
+                done, _ = run_pel({"probe_id": "pelican_svg", "prompt": prompt})
+                self.assertEqual(analyze.call_count, 1)
+                self.assertEqual(done["used_prompt"], prompt)
+                self.assertEqual(done["fingerprint"]["checks_total"], 8 if expected else 6)
+                self.assertEqual(done["fingerprint"]["svg_meta"]["require_animation"], expected)
+
+    def test_probe_scoring_requires_complete_answers(self):
+        def check(probe, output):
+            return {c["name"]: c["passed"] for c in server.evaluate_probe_checks(probe, output)}
+
+        std = check("fingerprint_std", "CALC: -35004\nFIB: 9,0,1,1,2,3,5,8,13,21,34")
+        self.assertFalse(std["精确计算 (35004)"])
+        self.assertFalse(std["斐波那契前10项"])
+        self.assertFalse(check("fingerprint_std", "CALC: 35004 or 123")["精确计算 (35004)"])
+        self.assertTrue(check("fingerprint_std", "CALC: 35,004")["精确计算 (35004)"])
+        for nums in ("123456", "1234566", "1234567", "213456", "12346", ""):
+            speed = check("speed_fast", "\n".join(f"{n}、中文条目" for n in nums))
+            self.assertEqual(speed["6条步骤完整度"], nums == "123456")
+            self.assertEqual(len(speed), 3)
+        for bad in ('{"math":1,"math":3350}', '{"math":3350}', '{"bug_line":"列表"}', '{"bug_line":["可变默认参数"]}'):
+            result = check("identity_deep", bad)
+            self.assertFalse(result["严格纯 JSON 格式"])
+            self.assertFalse(result.get("可变默认参数缺陷识别", False))
+        self.assertEqual(server.parse_modeltrace_numbers("9" * 10000 + " 3 4 5"), [3, 4, 5])
+
+    def test_svg_motion_targets_loops_and_breakdown(self):
+        def score(content):
+            source = '<!-- <svg></svg> --><svg viewBox="0 0 80 60"><svg>' + content + '</svg></svg>'
+            meta = server.extract_and_analyze_svg(source, require_animation=True)
+            self.assertTrue(meta["valid_xml"], meta)
+            self.assertEqual(meta["score"], sum(meta["score_breakdown"].values()))
+            return meta
+
+        anim = '<animate attributeName="cx" values="10;40;10" dur="1s" repeatCount="indefinite"/>'
+        def circle(tween):
+            return '<circle cx="10" cy="30" r="6">' + tween + '</circle>'
+
+        for bad in (anim.replace(' dur="1s"', ''), anim.replace('1s', '0s'), anim.replace('40', '10'),
+                    anim.replace('values=', 'begin="indefinite" values='), anim.replace('values=', 'href="#missing" values='),
+                    '<animate attributeName="cx" dur="1s"/>', '<animate attributeName="cx" to="10" dur="1s"/>',
+                    '<animateMotion dur="1s"/>'):
+            with self.subTest(bad=bad):
+                self.assertFalse(score(circle(bad))["has_animation"])
+        self.assertEqual(score('<defs>' + circle(anim) * 100 + '</defs>')["score"], 0)
+        self.assertFalse(score('<g style="display:none">' + circle(anim) + '</g>')["has_animation"])
+        self.assertTrue(score('<defs><path id="p" d="M0 0 L1 2"/></defs>' + circle(
+            '<animateMotion dur="2s"><mpath href="#p"/></animateMotion>'))["has_animation"])
+        once = score(circle(anim.replace('indefinite', '1')))
+        loop = score(circle(anim))
+        self.assertTrue(once["has_animation"])
+        self.assertFalse(once["has_loop"])
+        self.assertEqual(once["score_breakdown"]["loop"], 0)
+        self.assertGreater(loop["score"], once["score"])
+        self.assertEqual(score(circle(anim * 4))["score_breakdown"]["targets"], 0)
+        self.assertEqual(score(circle(anim * 40))["score"], loop["score"])
+        self.assertEqual(loop["score_breakdown"]["structure"], score(circle(''))["score_breakdown"]["structure"])
+        self.assertEqual(score(circle(anim) * 3)["score_breakdown"]["targets"], 10)
+        for src in ('', '<svg>', '<svg><g></svg>', '<svg></svg>', '<svg>' + circle('') * 300 + '</svg>'):
+            for animated in (True, False):
+                meta = server.extract_and_analyze_svg(src, require_animation=animated)
+                self.assertEqual(meta["score"], sum(meta["score_breakdown"].values()), meta)
+
+    def test_svg_css_binding_is_effective(self):
+        def css(style, selector='.wheel', frames='from{opacity:0}to{opacity:1}', inline=''):
+            src = ('<svg><style>@keyframes k{' + frames + '}' + selector + '{' + style + '}</style>'
+                   '<g class="wheel" style="' + inline + '"><circle r="10"/></g></svg>')
+            return server.extract_and_analyze_svg(src, require_animation=True)
+        run = 'animation:k 1s linear infinite'
+        for style in ('animation:k', 'animation:k 0s infinite', run + ' paused', run + ';animation:none',
+                      run + ';animation-iteration-count:0', 'animation-name:k'):
+            self.assertFalse(css(style)["has_animation"], style)
+        self.assertFalse(css(run, selector='.missing')["has_animation"])
+        self.assertFalse(css(run, selector='.missing .wheel')["has_animation"])
+        self.assertTrue(css(run, selector='svg > g.wheel')["has_animation"])
+        self.assertFalse(css(run, frames='from{opacity:1}to{opacity:1}')["has_animation"])
+        self.assertFalse(css(run, inline='animation-play-state:paused')["has_animation"])
+        self.assertTrue(css(run, selector='g.wheel')["has_loop"])
+        self.assertTrue(css('', inline='animation-name:k;animation-duration:500ms')["has_animation"])
+        self.assertTrue(css('animation:x 0s, 2s cubic-bezier(0,.2,.8,1) infinite k')["has_loop"])
 
 
     def test_accuracy_fixes_usage_probe_checks_and_fingerprint(self):

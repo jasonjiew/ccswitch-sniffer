@@ -441,7 +441,7 @@
     .prompt-tools:focus-within { align-items: flex-start; }
     .gallery-tools .filter-chips { margin-right: auto; }
     #inpPelicanPrompt { min-width: min(240px,100%); flex: 1; font: 12px/18px var(--mono); padding: 7px 10px; resize: vertical; }
-    #btnSvgMotion[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+    #btnSvgMotion[aria-pressed=true], #btnSvgModalMotion[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
     .prompt-tools[inert] { opacity: .6; }
     .svg-card .svg-stage:not(.btn-svg-zoom) { cursor: default; background: var(--bg-input); }
     .svg-card-head .pill { flex-shrink: 0; }
@@ -1240,14 +1240,14 @@
               <button class="fchip" data-svg-bg="dark">深底</button>
               <button class="fchip" data-svg-bg="checker">棋盘</button>
             </div>
-            <select id="selSvgSort" aria-label="作品排序" class="btn sm" title="复杂度评分仅反映图元/曲线/配色/体量等代码维度，非视觉画质打分">
-              <option value="score">复杂度分优先</option>
+            <select id="selSvgSort" aria-label="作品排序" class="btn sm" title="动图按结构 65 分、动画 35 分评分，静态作品按结构 100 分评分">
+              <option value="score">作品评分优先</option>
               <option value="total_ms">总耗时最短</option>
               <option value="ttft_ms">首字最快</option>
               <option value="default">厂商顺序</option>
             </select>
             <button class="btn sm" id="btnSvgMotion" aria-pressed="false" title="只播放屏幕内的作品，滚出屏幕后恢复为静态缩略图">播放动画</button>
-            <label class="svg-sandbox-toggle" id="lblSvgAllowScript" title="默认使用安全的 &lt;img&gt; 预览（可播 SMIL/CSS 动画，剥离 &lt;script&gt;）；开启后使用严格隔离的 sandbox iframe（无同源权限、禁外链）播放 JS/交互动画。">
+            <label class="svg-sandbox-toggle" id="lblSvgAllowScript" title="默认使用安全的 &lt;img&gt; 预览（可播 SMIL/CSS 动画，剥离 &lt;script&gt;）；仅当本次页面手动开启后，使用严格隔离的 sandbox iframe（无同源权限、禁外链）播放 JS/交互动画。">
               <input type="checkbox" id="chkSvgAllowScript" />
               <span>沙箱播放 JS</span>
             </label>
@@ -1263,7 +1263,7 @@
         </div>
         <div style="padding:12px 14px;">
           <div id="svgReducedMotionBanner" class="svg-notice-bar" style="display:none;">
-            <span>⚠ 检测到你的系统/浏览器开启了「减少动态效果（prefers-reduced-motion）」，部分带媒体查询的 CSS 动画 SVG 可能会被自动暂停。</span>
+            <span>系统已开启「减少动态效果」，默认关闭自动播放。可手动播放，部分作品仍会遵循系统设置。</span>
           </div>
           <div id="blindModeBanner" class="blind-banner" style="display:none;">
             <span><b>盲测中</b> · 已隐藏厂商和模型，并打乱作品顺序。</span>
@@ -1272,7 +1272,7 @@
           <div class="svg-gallery-grid" id="svgGalleryGrid">
             <div class="empty-state" style="grid-column:1/-1;">
               选择厂商后，点击「运行 SVG 测试」生成作品。<br>
-              <span style="font-size:12px;color:var(--text-dim);">缩略图默认静止，点击作品可放大播放或并排对比。</span>
+              <span style="font-size:12px;color:var(--text-dim);">可见作品自动播放动画，点击作品可放大或并排对比。</span>
             </div>
           </div>
         </div>
@@ -1320,6 +1320,7 @@
           <div class="card-title"><svg class="icon"><use href="#i-chart"/></svg>相似度矩阵<span id="matrixCount" class="pill"></span></div>
           <div class="matrix-legend"><span class="match-high">≥ 85%</span><span class="match-good">70–84%</span><span class="match-mid">50–69%</span><span class="match-low">&lt; 50%</span><span class="match-neutral">弱指纹或不可比</span></div>
         </div>
+        <div class="sub-val" style="padding:0 14px 10px;line-height:1.65">同探针综合分由协议 55% 和正文 45% 组成，取最后成功轮。至少两项可比才计分，包括实返模型、响应 ID 样式、输出 ID 前缀、事件序列。ModelTrace 单列协议，数字分布按有效轮次合并。相似度不能证明模型身份。</div>
         <div class="table-wrap" id="matrixContainer">
           <div class="empty-state">完成至少 2 个厂商的测试后生成矩阵</div>
         </div>
@@ -1392,6 +1393,7 @@
           <select id="selSvgCompare" class="btn sm" style="max-width:210px;" title="选择另一厂商并排对比画质">
             <option value="">单图放大模式</option>
           </select>
+          <button class="btn sm" id="btnSvgModalMotion" aria-pressed="false">播放动画</button>
           <button class="btn sm" id="btnSvgModalCopy" title="复制 SVG 源码到剪贴板" aria-label="复制 SVG 源码">复制</button>
           <button class="btn sm" id="btnSvgModalDownload" aria-label="下载 SVG 文件">⬇ .svg</button>
           <button class="btn sm" id="btnCloseSvgModal" aria-label="关闭 SVG 预览">✕ 关闭</button>
@@ -1578,7 +1580,7 @@
     const ANIM_PELICAN_PROMPT = 'Generate an animated SVG of a pelican riding a bicycle with explicit viewBox="0 0 600 450". Spin both wheels around their hub centers, rotate the pedals/crankset, add subtle pelican bobbing/wing motion, and scroll clouds or road dashes with repeatCount="indefinite" or CSS infinite @keyframes. Use ONLY declarative SMIL (<animate>, <animateTransform>) or CSS @keyframes inside <style>. Do NOT use <script>, external links, or foreignObject. Output ONLY raw <svg>...</svg> code.';
     const DEFAULT_PELICAN_PROMPT = ANIM_PELICAN_PROMPT;
     const PELICAN_PROMPT_KEY = "cc_benchmark_pelican_prompt_v2";
-    const SVG_ALLOW_SCRIPT_KEY = "cc_benchmark_svg_allow_script";
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const MT_OP_POINT_KEY = "cc_benchmark_mt_op_point";
 
     const PRESETS = {
@@ -1645,15 +1647,7 @@
       });
     }
 
-    function restoreSvgAllowScript() {
-      try {
-        state.svgAllowScript = localStorage.getItem(SVG_ALLOW_SCRIPT_KEY) === "1";
-      } catch {
-        state.svgAllowScript = false;
-      }
-      syncSvgSandboxUi();
-    }
-
+    // Autoplay is declarative only. Running model scripts needs an explicit opt-in per page.
     function syncSvgSandboxUi() {
       const chk = $("chkSvgAllowScript");
       const lbl = $("lblSvgAllowScript");
@@ -1723,7 +1717,7 @@
       svgBg: "light",
       svgSort: "score",
       svgAllowScript: false,
-      svgPlaying: false,
+      svgPlaying: !reducedMotion.matches,
       svgBlind: false,
       svgBlindOrder: [],
       svgModalPid: null,
@@ -1831,26 +1825,37 @@
       return safe;
     }
 
+    // Match the outer element, including nested viewports, and skip examples in comments.
+    function firstSvg(source) {
+      let depth = 0, start = 0;
+      for (const hit of source.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<\/?svg(?=[\s/>])[^>]*>/gi)) {
+        const tag = hit[0];
+        if (tag.startsWith("<!")) continue;
+        if (tag.startsWith("</")) {
+          if (!depth) continue;
+          depth--;
+        } else {
+          if (!depth) start = hit.index;
+          if (!tag.endsWith("/>")) depth++;
+        }
+        if (!depth) return source.slice(start, hit.index + tag.length);
+      }
+      return null;
+    }
+
+    let svgRevision = 0;
     function extractSanitizedSvg(text) {
       if (!text || typeof text !== "string") return null;
-      let candidate = text;
-      let m = candidate.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
-      if (!m && /<svg:svg\b/i.test(candidate)) {
-        const norm = candidate.replace(/<(\/?)svg:/gi, "<$1");
-        m = norm.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
-      }
-      if (!m && /&lt;\s*(?:svg:)?svg\b/i.test(candidate)) {
-        const unesc = decodeBasicHtmlEntities(candidate).replace(/<(\/?)svg:/gi, "<$1");
-        m = unesc.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/i);
-      }
-      if (!m) return null;
-      const rawSvg = m[0];
-      const rawNoComments = rawSvg.replace(/<!--[\s\S]*?-->/g, "");
-      const hadScript = /<(?:[a-z0-9_-]+:)?script\b/i.test(rawNoComments);
+      const normalize = s => s.replace(/<!--[\s\S]*?-->/g, "").replace(/<(\/?)svg:/gi, "<$1");
+      let rawSvg = firstSvg(normalize(text));
+      if (!rawSvg && /&lt;\s*(?:svg:)?svg\b/i.test(text)) rawSvg = firstSvg(normalize(decodeBasicHtmlEntities(text)));
+      if (!rawSvg) return null;
+      const hadScript = /<(?:[a-z0-9_-]+:)?script\b/i.test(rawSvg);
       // Defense-in-depth sanitization before embedding as data:image/svg+xml inside <img>
       const safe = normalizeSvgRoot(stripUnsafeSvgAttrsAndObjects(rawSvg, true));
       const dataUri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(safe);
-      return { rawSvg, safeSvg: safe, dataUri, hadScript };
+      const motionMarkup = /<(?:animate(?:Motion|Transform|Color)?|set)\b|\banimation(?:-name)?\s*:/i.test(safe);
+      return { rawSvg, safeSvg: safe, dataUri, hadScript, motionMarkup, revision: ++svgRevision };
     }
 
     // Each completed round produces a new result object. Retire its caches with it.
@@ -1869,6 +1874,7 @@
 
     // Keep the generated source intact for scoring, downloads and full-size playback.
     function stillSvgUri(ext) {
+      if (!ext.motionMarkup) return ext.dataUri;
       if (ext.stillUri) return ext.stillUri;
       const doc = new DOMParser().parseFromString(ext.safeSvg, "image/svg+xml");
       const root = doc.documentElement;
@@ -1881,8 +1887,21 @@
       return ext.stillUri;
     }
 
+    function canAnimateSvg(ext) {
+      return ext && (ext.motionMarkup || state.svgAllowScript);
+    }
+
+    function syncMotionButton(button, available) {
+      const active = available && state.svgPlaying;
+      button.disabled = !available;
+      button.setAttribute("aria-pressed", String(active));
+      setText(button, available ? (active ? "停止动画" : "播放动画") : "无可播动画");
+      button.title = available ? "画廊和放大预览共用播放设置，停止后回到初始画面" : "作品中未找到可播放的动画";
+    }
+
     function renderSvgVisualHtml(ext, altText, interactive = false) {
       if (!ext) return "";
+      if (!state.svgPlaying) return `<img src="${stillSvgUri(ext)}" alt="${esc(altText)}" />`;
       if (state.svgAllowScript) {
         const srcdoc = buildSvgSandboxSrcdoc(ext.rawSvg);
         const pe = interactive ? "" : "pointer-events:none;";
@@ -1901,7 +1920,8 @@
       gradients: "渐变",
       wheels: "圆轮",
       size: "体量",
-      animation: "动画",
+      structure: "结构 ", animation: "有效动画 ", loop: "循环 ", targets: "多目标 ",
+      cap: "上限调整 ", partial: "残缺输出 ",
     };
 
     function formatSvgScoreBreakdown(meta) {
@@ -1915,19 +1935,25 @@
 
     function getSvgScoreTooltip(meta) {
       const bd = formatSvgScoreBreakdown(meta);
-      const base = "结构复杂度分（非视觉画质打分，仅衡量图元/曲线/分组/配色/渐变/体量等代码维度，采用对数梯度避免全员100）";
-      return bd ? `${base}\n拆解: ${bd}` : base;
+      const base = meta.score_version !== 2 ? "旧版评分，未区分动图和静态要求"
+        : meta.require_animation ? "动图 · 结构 65 分 / 动画 35 分（有效 15、无限循环 10、额外目标每个 5，最多 10）"
+        : "静态 · 结构 100 分";
+      return [base, bd, "根据 SVG 代码估算，画面质量和动作是否正确请查看预览。"].filter(Boolean).join("\n");
     }
 
     function getSvgAnimBadgesHtml(meta, ext, promptHint = "") {
       if (!meta) return "";
       const parts = [];
+      const requested = meta.require_animation ?? isPromptAskingAnimation(promptHint);
       if (meta.has_animation) {
-        parts.push(` · ${meta.anim_count} 动画`);
-      } else if (meta.animation_none_only) {
-        parts.push(` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="存在 @keyframes 但 CSS 设了 animation: none，不会播放">⚠animation:none</span>`);
-      } else if ((meta.css_keyframes || 0) > 0 && (meta.bound_css_anims || 0) === 0) {
-        parts.push(` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="定义了 @keyframes 但未通过 animation 属性绑定到任何元素，因此不会动">⚠keyframes未绑定</span>`);
+        const loop = meta.has_loop == null ? "" : meta.has_loop ? "循环" : "有限";
+        parts.push(` · ${loop}动画${meta.animation_targets ? ` · ${meta.animation_targets} 个目标` : ""}`);
+      } else if (requested || meta.smil_declarations || meta.css_keyframes) {
+        const reason = meta.animation_none_only ? "CSS 已关闭动画" : meta.smil_declarations || meta.css_keyframes
+          ? "未识别有效动画" : "未返回声明式动画";
+        parts.push(` <span class="pill amber" title="检查动画是否绑定到图形、时长大于零、属性随时间变化。复杂 CSS 可能无法被自动识别。">${reason}</span>`);
+      } else {
+        parts.push(" · 静态");
       }
       if (meta.has_script || ext?.hadScript) {
         parts.push(
@@ -1935,8 +1961,6 @@
             ? ` <span class="pill green" style="font-size:10px;padding:1px 5px;" title="已在无同源权限、禁外链的 sandbox iframe 中允许脚本动画">⚡沙箱JS播放</span>`
             : ` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="默认 <img> 模式会剥离 <script> 防 XSS；如需播放 JS 动画，请开启右上角「沙箱播放 JS」">⚠含脚本已剥离</span>`
         );
-      } else if (!meta.has_animation && !meta.animation_none_only && !((meta.css_keyframes || 0) > 0) && isPromptAskingAnimation(promptHint)) {
-        parts.push(` <span class="pill amber" style="font-size:10px;padding:1px 5px;" title="提示词似乎要求动画，但输出中未检测到 SMIL 或 CSS 动画">⚠未见动画</span>`);
       }
       return parts.join("");
     }
@@ -1950,7 +1974,8 @@
 
     function readSvgMeta(r) {
       if (!r || !r.ok) return null;
-      if (r.fingerprint?.svg_meta) return r.fingerprint.svg_meta;
+      const saved = r.fingerprint?.svg_meta;
+      if (saved) return saved.score_version === 2 ? saved : { ...saved, tier: `旧版 · ${saved.tier}` };
       if (isPelicanProbe(r.probe_id) || /<svg\b/i.test(r.output_text || "")) {
         const extracted = resultSvg(r);
         const hasOpen = /<svg\b|<svg:svg\b|&lt;\s*(?:svg:)?svg\b/i.test(r.output_text || "");
@@ -2001,7 +2026,6 @@
       const returnToNav = nav.getBoundingClientRect().top < 0;
       if (matrixView?.frame != null) cancelMatrixRender();
       state.activeTab = tabName;
-      state.svgPlaying = false;
       document.querySelectorAll(".tab-btn").forEach(b => {
         const active = b.dataset.tab === tabName;
         b.classList.toggle("active", active);
@@ -2289,80 +2313,101 @@
     }
     function computeTextSimilarity(r1, r2) {
       const a = featuresFor(r1), b = featuresFor(r2);
+      if (!a.text || !b.text) return null;
       if (a.text === b.text) return 1;
-      if (!a.text || !b.text) return 0;
       prepareNgrams(a);
       prepareNgrams(b);
       const g2 = jaccardSet(a.pairs, b.pairs);
       const g3 = jaccardSet(a.triples, b.triples);
       const lr = Math.min(a.text.length, b.text.length) / Math.max(a.text.length, b.text.length);
-      return 0.45 * g2 + 0.40 * g3 + 0.15 * lr;
+      return ((0.45 * g2 + 0.40 * g3) / 0.85) * (0.85 + 0.15 * lr);
     }
     let numberCache = new WeakMap();
-    function resultNumbers(result) {
-      if (!numberCache.has(result)) {
-        numberCache.set(result, state.mtCore.parseNumbers(sanitizeModelTraceTextForCore(result.output_text || "")));
-      }
-      return numberCache.get(result);
+    function modelTraceRounds(latest) {
+      const history = state.results[latest.provider_id] === latest ? state.roundHistory[latest.provider_id] : null;
+      const rounds = (history || []).filter(r => r?.ok && r.probe_id === "modeltrace_v6");
+      return rounds.length ? rounds : [latest];
     }
-    function computeNumberJsSimilarity(numsA, numsB) {
-      const dim = 355, alpha = 0.5;
-      const cA = new Float64Array(dim).fill(alpha), cB = new Float64Array(dim).fill(alpha);
-      let sA = dim * alpha, sB = dim * alpha;
-      for (const n of numsA) if (n >= 1 && n <= dim) { cA[n - 1] += 1; sA += 1; }
-      for (const n of numsB) if (n >= 1 && n <= dim) { cB[n - 1] += 1; sB += 1; }
-      let jsd = 0;
-      for (let i = 0; i < dim; i++) {
-        const p = cA[i] / sA, q = cB[i] / sB, m = 0.5 * (p + q);
-        if (p > 0) jsd += 0.5 * p * Math.log2(p / m);
-        if (q > 0) jsd += 0.5 * q * Math.log2(q / m);
+
+    // Attribution, the matrix and the local bank must use the same valid, distinct samples.
+    function traceSamples(latest) {
+      if (numberCache.has(latest)) return numberCache.get(latest);
+      const seen = new Set(), items = [], invalidReasons = [];
+      let invalidRounds = 0, droppedRounds = 0, duplicateRounds = 0;
+      for (const r of modelTraceRounds(latest)) {
+        if (r.mt_valid === false || r.truncated || r.fingerprint?.truncated) {
+          invalidRounds++;
+          invalidReasons.push(r.mt_invalid_reason || "输出截断或标记无效");
+          continue;
+        }
+        const text = sanitizeModelTraceTextForCore(r.output_text || "");
+        const numbers = state.mtCore.parseNumbers(text);
+        const expected = Number(r.expected_count || 0);
+        const minCount = Math.max(80, Math.ceil(expected * 0.55));
+        if (numbers.length < minCount) {
+          droppedRounds++;
+          invalidReasons.push(`有效数字不足 (${numbers.length}/${minCount})`);
+          continue;
+        }
+        const sequence = numbers.join(",");
+        if (seen.has(sequence)) {
+          duplicateRounds++;
+          invalidReasons.push("重复数字序列");
+          continue;
+        }
+        seen.add(sequence);
+        items.push({ text, numbers, parsedCount: numbers.length, expected_count: expected || undefined, hash: r.mt_sample_hash });
       }
-      return Math.max(0, Math.min(1, 1 - Math.sqrt(Math.max(0, jsd))));
+      const counts = new Array(355).fill(0);
+      for (const it of items) for (const n of it.numbers) counts[n - 1]++;
+      const samples = { items, counts, invalidReasons, invalidRounds, droppedRounds, duplicateRounds };
+      numberCache.set(latest, samples);
+      return samples;
+    }
+
+    const protocolFeatures = new WeakMap();
+    function protocolFor(result) {
+      if (protocolFeatures.has(result)) return protocolFeatures.get(result);
+      const f = result.fingerprint || {};
+      const value = v => v && !["none", "unknown"].includes(v) ? v : null;
+      const events = (f.event_sequence || []).filter(e => !["ping", "keepalive", "chunk"].includes(e));
+      const data = {
+        model: value(stripModelVendorPrefix(result.returned_model)), id: value(f.id_style),
+        prefixes: new Set(f.item_id_prefixes), usage: new Set(f.usage_keys), events: new Set(events),
+        transitions: new Set(events.slice(1).map((e, i) => JSON.stringify([events[i], e]))),
+        reasoning: typeof f.has_reasoning === "boolean" ? f.has_reasoning : null,
+        protocol: value(f.wire_protocol), gateway: value(f.server_family),
+      };
+      protocolFeatures.set(result, data);
+      return data;
     }
     function computeProtocolSimilarityDetail(r1, r2) {
-      const f1 = r1.fingerprint || {}, f2 = r2.fingerprint || {};
-      let score = 0, total = 0, strongWeight = 0;
-      const m1 = stripModelVendorPrefix(r1.returned_model), m2 = stripModelVendorPrefix(r2.returned_model);
-      if (m1 || m2) {
-        total += 25; strongWeight += 25;
-        if (m1 && m2) score += m1 === m2 ? 25 : (isDatedModelAlias(m1, m2) ? 18 : 0);
+      const a = protocolFor(r1), b = protocolFor(r2);
+      let score = 0, total = 0, shared = 0, strongWeight = 0, strongFields = 0;
+      // Unilateral fields can lower similarity, but never increase confidence.
+      function measure(left, right, weight, strong, compare = (x, y) => Number(x === y)) {
+        const present = v => v instanceof Set ? v.size > 0 : v != null;
+        const l = present(left), r = present(right);
+        if (l || r) total += weight;
+        if (!l || !r) return;
+        shared += weight;
+        strongWeight += strong;
+        if (strong) strongFields++;
+        score += weight * compare(left, right);
       }
-      const id1 = f1.id_style && f1.id_style !== "none" ? f1.id_style : "";
-      const id2 = f2.id_style && f2.id_style !== "none" ? f2.id_style : "";
-      if (id1 || id2) {
-        total += 18; strongWeight += 18;
-        if (id1 && id2) {
-          if (id1 === id2) score += 18;
-          else if (id1.split("_")[0] === id2.split("_")[0]) score += 9;
-        }
-      }
-      if ((f1.item_id_prefixes?.length || 0) + (f2.item_id_prefixes?.length || 0) > 0) {
-        total += 12; strongWeight += 12;
-        score += 12 * jaccardSet(f1.item_id_prefixes, f2.item_id_prefixes);
-      }
-      if ((f1.event_sequence?.length || 0) + (f2.event_sequence?.length || 0) > 0) {
-        total += 20; strongWeight += 10;
-        score += 20 * jaccardSet(f1.event_sequence, f2.event_sequence);
-      }
-      if ((f1.usage_keys?.length || 0) + (f2.usage_keys?.length || 0) > 0) {
-        total += 9;
-        score += 9 * jaccardSet(f1.usage_keys, f2.usage_keys);
-      }
-      total += 6;
-      if (f1.has_reasoning === f2.has_reasoning) score += 6;
-      total += 5;
-      if (f1.wire_protocol === f2.wire_protocol) score += 5;
-      const sf1 = f1.server_family && f1.server_family !== "unknown" ? f1.server_family : "";
-      const sf2 = f2.server_family && f2.server_family !== "unknown" ? f2.server_family : "";
-      if (sf1 || sf2) {
-        total += 5;
-        if (sf1 && sf2 && sf1 === sf2) score += 5;
-      }
-      const confidence = strongWeight >= 35 ? "high" : (strongWeight >= 18 ? "medium" : "low");
-      return { score: total > 0 ? score / total : 0, confidence, strongWeight };
-    }
-    function computeProtocolSimilarity(r1, r2) {
-      return computeProtocolSimilarityDetail(r1, r2).score;
+      measure(a.model, b.model, 25, 25, (x, y) => x === y ? 1 : isDatedModelAlias(x, y) ? 18 / 25 : 0);
+      measure(a.id, b.id, 18, 18, (x, y) => x === y ? 1 : x.split("_")[0] === y.split("_")[0] ? 0.5 : 0);
+      measure(a.prefixes, b.prefixes, 12, 12, jaccardSet);
+      measure(a.events, b.events, 20, 10, (x, y) => {
+        const overlap = jaccardSet(x, y);
+        return a.transitions.size || b.transitions.size ? (overlap + jaccardSet(a.transitions, b.transitions)) / 2 : overlap;
+      });
+      measure(a.usage, b.usage, 9, 0, jaccardSet);
+      measure(a.reasoning, b.reasoning, 6, 0);
+      measure(a.protocol, b.protocol, 5, 0);
+      measure(a.gateway, b.gateway, 5, 0);
+      const confidence = strongFields < 2 ? "low" : strongWeight >= 35 ? "high" : "medium";
+      return { score: shared ? score / total : null, confidence, strongWeight, shared };
     }
     // The matrix is symmetric. Share comparisons with sorting, the baseline and the inspector.
     let similarityCache = new WeakMap();
@@ -2378,52 +2423,43 @@
 
     function compareResults(r1, r2) {
       const pd = computeProtocolSimilarityDetail(r1, r2);
-      const protoPct = Math.round(pd.score * 100);
-      if (r1.probe_id && r2.probe_id && r1.probe_id !== r2.probe_id) {
-        return {
-          incompatible: true,
-          proto: protoPct,
-          protoConfidence: pd.confidence,
-          text: null,
-          combined: null,
-          metricLabel: "探针不同不可比",
-        };
+      const base = { proto: pd.score == null ? null : Math.round(pd.score * 100), protoConfidence: pd.confidence,
+        shared: pd.shared, incompatible: false, text: null, combined: null };
+      const incompatible = metricLabel => ({ ...base, incompatible: true, metricLabel });
+      if (!r1.probe_id || !r2.probe_id) return incompatible("缺少探针信息");
+      if (r1.probe_id !== r2.probe_id) return incompatible("探针不同 · 不可比");
+      if (r1.probe_id === "custom" && (!r1.prompt_hash || r1.prompt_hash !== r2.prompt_hash)) {
+        return incompatible("提示词不同或未记录");
       }
-      let text = null;
-      let metricLabel = "输出文本";
-      if (r1.probe_id === "modeltrace_v6" && r2.probe_id === "modeltrace_v6") {
-        if (!state.mtCore) {
-          return { incompatible: false, isModelTrace: true, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "指纹核心未就绪" };
-        }
-        const n1 = resultNumbers(r1);
-        const n2 = resultNumbers(r2);
-        if (n1.length >= 80 && n2.length >= 80) {
-          text = computeNumberJsSimilarity(n1, n2);
-          metricLabel = "1D边缘JS(非归因)";
-          // Do not combine protocol + 1D marginal JS into a verdict-like green % that can contradict ModelTrace attribution.
-          return {
-            incompatible: false,
-            isModelTrace: true,
-            proto: protoPct,
-            protoConfidence: pd.confidence,
-            text: Math.round(text * 100),
-            combined: null,
-            metricLabel,
-          };
-        } else {
-          return { incompatible: false, isModelTrace: true, proto: protoPct, protoConfidence: pd.confidence, text: null, combined: null, metricLabel: "数字样本不足(<80)" };
-        }
-      } else {
-        text = computeTextSimilarity(r1, r2);
+      if (isPelicanProbe(r1.probe_id) || getSvgMeta(r1) || getSvgMeta(r2)) {
+        return incompatible("SVG 请按作品评分比较");
       }
-      return {
-        incompatible: false,
-        proto: protoPct,
-        protoConfidence: pd.confidence,
-        text: Math.round(text * 100),
-        combined: Math.round((0.55 * pd.score + 0.45 * text) * 100),
-        metricLabel,
-      };
+      if (r1.probe_id === "modeltrace_v6") {
+        const trace = { ...base, isModelTrace: true };
+        if (!state.mtCore) return { ...trace, metricLabel: "指纹核心未就绪" };
+        const a = traceSamples(r1), b = traceSamples(r2);
+        if (!a.items.length || !b.items.length) return { ...trace, metricLabel: "无有效数字样本" };
+        const text = Math.round(computeCountsJsSimilarity(a.counts, b.counts) * 100);
+        return { ...trace, text, metricLabel: "1D 边缘 JS（仅供参考）" };
+      }
+      if ([r1, r2].some(r => r.truncated || r.fingerprint?.truncated || r.round_summary?.has_truncated)) {
+        return incompatible("输出截断 · 不可比");
+      }
+      const similarity = computeTextSimilarity(r1, r2);
+      if (similarity == null) return incompatible("缺少有效正文");
+      const text = Math.round(similarity * 100);
+      if (pd.confidence === "low") return { ...base, text, metricLabel: "协议证据不足" };
+      return { ...base, text, metricLabel: "输出文本", combined: Math.round((0.55 * pd.score + 0.45 * similarity) * 100) };
+    }
+
+    function protocolLabel(sim) {
+      return sim.proto == null ? "协议数据不足" : `协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}`;
+    }
+    function similarityTone(pct) {
+      return pct >= 85 ? "high" : pct >= 70 ? "good" : pct >= 50 ? "mid" : "low";
+    }
+    function similarityClass(sim) {
+      return sim.protoConfidence === "low" ? "" : ({ high: "green", good: "accent", mid: "amber", low: "red" })[similarityTone(sim.combined)];
     }
     const DIFF_MAX_CHARS = 20000;
     function buildHighlightDiff(textA, textB) {
@@ -2454,13 +2490,14 @@
     }
 
     function computeCountsJsSimilarity(countsA, countsB) {
-      const dim = 355, alpha = 0.5;
-      let sA = 0, sB = 0;
-      for (let i = 0; i < dim; i++) { sA += (countsA[i] || 0) + alpha; sB += (countsB[i] || 0) + alpha; }
+      // Pairwise empirical distributions. Adding a prior to both makes disjoint
+      // samples look similar and makes equal proportions depend on sample size.
+      const total = counts => counts.reduce((sum, n) => sum + n, 0);
+      const sA = total(countsA), sB = total(countsB);
+      if (!(sA > 0 && sB > 0)) return null;
       let jsd = 0;
-      for (let i = 0; i < dim; i++) {
-        const p = ((countsA[i] || 0) + alpha) / sA;
-        const q = ((countsB[i] || 0) + alpha) / sB;
+      for (let i = 0; i < 355; i++) {
+        const p = countsA[i] / sA, q = countsB[i] / sB;
         const m = 0.5 * (p + q);
         if (p > 0) jsd += 0.5 * p * Math.log2(p / m);
         if (q > 0) jsd += 0.5 * q * Math.log2(q / m);
@@ -2620,8 +2657,11 @@
     async function enrollProviderToCustomBank(providerId) {
       const r = state.results[providerId];
       if (!r || !r.ok || r.probe_id !== "modeltrace_v6") { showToast("请先完成该厂商的 ModelTrace 探针测试。", "warn"); return; }
-      const rawRounds = (state.roundHistory[providerId] || []).filter(x => x && x.ok && x.probe_id === "modeltrace_v6");
-      const candidates = rawRounds.length ? rawRounds : [r];
+      const candidates = modelTraceRounds(r);
+      if (r.round_summary?.has_model_drift || r.round_summary?.has_hash_drift) {
+        showToast("各轮模型或协议指纹存在冲突，请核对后再录入。", "warn");
+        return;
+      }
       const validRounds = candidates.filter(x => x.mt_valid !== false && x.truncated !== true && x.fingerprint?.truncated !== true);
       if (!validRounds.length) {
         showToast("当前没有可用于录入的有效轮次（结果被截断或标记无效），请重测后再录入。", "warn", 4000);
@@ -2814,7 +2854,7 @@
       const reason = analysis.reject_reason || "";
       if (!inBank) {
         if (reason === "outside_library_or_incompatible") {
-          return { verdict: "out_of_bank", verdictLabel: `🆕 库外新模型 (pU ${uPct}% · 近 ${analysis.prediction_name})`, verdictClass: "purple" };
+          return { verdict: "uncertain", verdictLabel: `未能归因 · 声称模型未收录 (pU ${uPct}%)`, verdictClass: "amber" };
         }
         if (reason === "insufficient_margin_over_rival") {
           return { verdict: "uncertain", verdictLabel: `⚠ 库外/难区分 (近 ${analysis.prediction_name} ${pct}% · 优势不足 · pU ${uPct}%)`, verdictClass: "amber" };
@@ -2827,38 +2867,56 @@
       return { verdict: "uncertain", verdictLabel: `⚠ 待复测 (最高 ${analysis.prediction_name} ${pct}% · pU ${uPct}%)`, verdictClass: "amber" };
     }
 
+    async function compareCustomBank(items, claimed) {
+      const models = Object.values(state.customBank?.models || {}).filter(cm =>
+        cm?.model_id && Array.isArray(cm.counts) && cm.counts.length === 355 &&
+        cm.counts.every(n => Number.isSafeInteger(n) && n >= 0) && cm.counts.some(n => n > 0));
+      const exact = models.find(cm => stripModelVendorPrefix(cm.model_id) === claimed)
+        || models.find(cm => isSameModelOrDatedAlias(cm.model_id, claimed));
+      const candidates = exact ? [exact] : models;
+      // A newly enrolled sequence must not become its own independent reference.
+      if (candidates.some(cm => cm.sample_hashes?.length)) {
+        for (const it of items) {
+          if (!it.hash && globalThis.crypto?.subtle) {
+            const bytes = new TextEncoder().encode(it.numbers.join(","));
+            const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+            it.hash = Array.from(digest.slice(0, 8), b => b.toString(16).padStart(2, "0")).join("");
+          }
+        }
+      }
+      let best = null, overlap = 0;
+      for (const cm of candidates) {
+        const enrolled = new Set(cm.sample_hashes || []);
+        const independent = items.filter(it => !enrolled.size || (it.hash && !enrolled.has(it.hash)));
+        if (!independent.length) { if (!best) overlap = items.length; continue; }
+        const counts = new Array(355).fill(0);
+        let size = 0;
+        for (const it of independent) {
+          size += it.numbers.length;
+          for (const n of it.numbers) counts[n - 1]++;
+        }
+        const sim = computeCountsJsSimilarity(counts, cm.counts);
+        if (best && best.sim >= sim) continue;
+        overlap = items.length - independent.length;
+        const sampleRounds = Number(cm.sample_rounds || 0);
+        const total = cm.counts.reduce((s, n) => s + n, 0);
+        best = { sim, match: { model_id: cm.model_id, js_pct: Math.round(sim * 100), exact_name: Boolean(exact),
+          sample_rounds: sampleRounds, total_numbers: total, usable_numbers: size,
+          low_sample: sampleRounds < 3 || total < 600 || size < 600 } };
+      }
+      return { match: best?.match || null, overlap };
+    }
+
     async function evaluateModelTraceForProvider(providerId) {
       if (!state.mtCore || !state.mtBank) return null;
       const latest = state.results[providerId];
       if (!latest || !latest.ok || latest.probe_id !== "modeltrace_v6") return null;
-      const mtRounds = (state.roundHistory[providerId] || []).filter(r => r && r.ok && r.probe_id === "modeltrace_v6");
-      const sourceRounds = mtRounds.length ? mtRounds : [latest];
+      const sourceRounds = modelTraceRounds(latest);
       const attemptedRounds = Math.max(sourceRounds.length, Number(latest.attempted_rounds || 0));
       const plannedRounds = Math.max(attemptedRounds, Number(latest.total_rounds || 0));
       const failedRounds = Math.max(0, Number(latest.failed_rounds ?? (attemptedRounds - sourceRounds.length)));
 
-      const items = [];
-      const invalidReasons = [];
-      let invalidRounds = 0;
-      let droppedRounds = 0;
-      for (const r of sourceRounds) {
-        if (r.mt_valid === false || r.truncated === true || r.fingerprint?.truncated === true) {
-          invalidRounds += 1;
-          invalidReasons.push(r.mt_invalid_reason || "输出截断或标记无效");
-          continue;
-        }
-        const cleaned = sanitizeModelTraceTextForCore(r.output_text || "");
-        const expected = Number(r.expected_count || 0);
-        const minCount = expected ? Math.max(80, Math.ceil(expected * 0.55)) : 80;
-        const parsedCount = state.mtCore.parseNumbers(cleaned).length;
-        if (parsedCount < minCount) {
-          droppedRounds += 1;
-          invalidReasons.push(`有效数字不足 (${parsedCount}/${minCount})`);
-          continue;
-        }
-        items.push({ text: cleaned, expected_count: expected || undefined, minCount, parsedCount });
-      }
-      const usable = items;
+      const { items: usable, invalidReasons, invalidRounds, droppedRounds, duplicateRounds } = traceSamples(latest);
       if (!usable.length) {
         const why = invalidReasons[0] || "无有效数字轮次";
         return {
@@ -2868,6 +2926,7 @@
           used_outputs: 0,
           total_valid_numbers: 0,
           dropped_rounds: droppedRounds,
+          duplicate_rounds: duplicateRounds,
           invalid_rounds: invalidRounds,
           invalid_reasons: invalidReasons,
           failed_rounds: failedRounds,
@@ -2901,12 +2960,11 @@
           const accEntry = (state.mtBank.models || []).find(m => m.id === analysis.accepted_model)
             || (analysis.results || []).find(m => m.model === analysis.accepted_model);
           const accFamily = (accEntry?.family || "").toLowerCase();
-          if (returned && !isSameModelOrDatedAlias(returned, acc)) {
-            returnedModelConflict = true;
-          }
+          const reported = latest.round_summary?.returned_models || [returned];
+          returnedModelConflict = reported.some(name => name && !isSameModelOrDatedAlias(name, acc));
           if (isSameModelOrDatedAlias(acc, claimed)) {
             if (returnedModelConflict) {
-              verdict = "mismatch"; verdictLabel = `⚠ 归因 ${analysis.accepted_model_name} 但实返 ${returned}`; verdictClass = "amber";
+              verdict = "mismatch"; verdictLabel = `⚠ 归因 ${analysis.accepted_model_name} · 实返冲突 ${reported.join(" / ")}`; verdictClass = "amber";
             } else {
               verdict = "match"; verdictLabel = `✅ 归因 ${analysis.accepted_model_name} (${pct}%)`; verdictClass = "green";
             }
@@ -2925,41 +2983,18 @@
           verdictLabel = rv.verdictLabel;
           verdictClass = rv.verdictClass;
         }
-        // Also compare against local custom official bank (informational only; JS depends strongly on sample size)
-        let customMatch = null;
-        const customModels = Object.values(state.customBank?.models || {}).filter(
-          cm => Array.isArray(cm?.counts) && cm.counts.length === 355
-        );
-        if (customModels.length) {
-          const pooled = new Array(355).fill(0);
-          for (const it of usable) {
-            for (const n of state.mtCore.parseNumbers(it.text)) if (n >= 1 && n <= 355) pooled[n - 1] += 1;
-          }
-          const exactCustom = customModels.find(cm => isSameModelOrDatedAlias(cm.model_id, claimed));
-          const target = exactCustom || customModels.reduce((best, cm) => {
-            const s = computeCountsJsSimilarity(pooled, cm.counts);
-            return (!best || s > best.sim) ? { cm, sim: s } : best;
-          }, null)?.cm;
-          if (target) {
-            const jsPct = Math.round(computeCountsJsSimilarity(pooled, target.counts) * 100);
-            customMatch = {
-              model_id: target.model_id,
-              js_pct: jsPct,
-              exact_name: isSameModelOrDatedAlias(target.model_id, claimed),
-              sample_rounds: Number(target.sample_rounds || 0),
-              total_numbers: Number(target.total_numbers || 0),
-              usable_numbers: usableNumbers,
-              low_sample: Number(target.sample_rounds || 0) < 3 || usableNumbers < 600,
-            };
-          }
-        }
+        const { match: customMatch, overlap } = await compareCustomBank(usable, claimed);
 
+        const claimedResult = analysis.results.find(m => stripModelVendorPrefix(m.model) === claimed)
+          || analysis.results.find(m => isSameModelOrDatedAlias(m.model, claimed));
         return {
           ...analysis,
+          claimed_probability: claimedResult?.probability ?? null,
           error: false,
           probe_id: latest.probe_id,
           total_valid_numbers: usableNumbers,
           dropped_rounds: droppedRounds,
+          duplicate_rounds: duplicateRounds,
           invalid_rounds: invalidRounds,
           invalid_reasons: invalidReasons,
           failed_rounds: failedRounds,
@@ -2970,6 +3005,7 @@
           returned_model_conflict: returnedModelConflict,
           claimed_in_bank: inBank,
           custom_match: customMatch,
+          custom_overlap: overlap,
           verdict, verdict_label: verdictLabel, verdict_class: verdictClass,
         };
       } catch (err) {
@@ -2980,6 +3016,7 @@
           used_outputs: usable.length,
           total_valid_numbers: usable.reduce((a, b) => a + b.parsedCount, 0),
           dropped_rounds: droppedRounds,
+          duplicate_rounds: duplicateRounds,
           invalid_rounds: invalidRounds,
           invalid_reasons: invalidReasons,
           failed_rounds: failedRounds,
@@ -3714,6 +3751,9 @@
       renderActiveTab();
     }
 
+    function isWeakFingerprint(r) {
+      return !r.fingerprint?.protocol_hash || !["high", "medium"].includes(r.fingerprint.hash_confidence);
+    }
     function getActiveMtResult(pid) {
       const r = state.results[pid];
       const mt = state.mtResults[pid];
@@ -3785,9 +3825,11 @@
         $("kpiBestTotal").textContent = fmtMs(bestTot.metrics.total_ms);
         $("kpiBestTotalName").textContent = `${bestTot.provider_name}${mixNote}`;
 
-        const strongHashes = new Set(oks.filter(r => r.fingerprint?.hash_confidence !== "low").map(r => r.fingerprint?.protocol_hash).filter(Boolean));
-        const weakCnt = oks.filter(r => r.fingerprint?.hash_confidence === "low").length;
-        const activeMts = oks.map(r => getActiveMtResult(r.provider_id)).filter(x => x && !x.error && !x.is_interim);
+        const strongHashes = new Set(oks.filter(r => !isWeakFingerprint(r)).map(r => r.fingerprint?.protocol_hash).filter(Boolean));
+        const weakCnt = oks.filter(isWeakFingerprint).length;
+        const traces = oks.map(r => getActiveMtResult(r.provider_id)).filter(Boolean);
+        const activeMts = traces.filter(x => !x.error && !x.is_interim);
+        const matched = activeMts.filter(x => x.verdict === "match").length;
         const suspect = activeMts.filter(x => x.verdict === "mismatch").length;
         const drift = oks.filter(r => r.model_match === "mismatch").length;
         const unknownModelCnt = oks.filter(r => r.model_match === "unknown").length;
@@ -3807,10 +3849,9 @@
           $("kpiFpSub").textContent = unknownModelCnt
             ? `${unknownModelCnt}家未返模型名`
             : `未运行 ModelTrace`;
-        } else if (unknownModelCnt) {
-          $("kpiFpSub").textContent = `ModelTrace 未见异常 · ${unknownModelCnt}家未返模型名`;
         } else {
-          $("kpiFpSub").textContent = `✅ ModelTrace ${activeMts.length}家未见调包`;
+          const pending = traces.length - matched;
+          $("kpiFpSub").textContent = `ModelTrace ${matched} 家匹配` + (pending ? ` · ${pending} 家未确认` : "");
         }
       } else {
         $("kpiBestTtft").textContent = "-"; $("kpiBestTtftName").textContent = "首个响应 token";
@@ -3926,28 +3967,29 @@
       const maxTotal = Math.max(1, ...oks.map(r => r.metrics.total_ms));
       const maxTps = Math.max(1, ...oks.map(r => r.metrics.output_tps));
 
-      // Compute rank aligned with current sort key & direction (do not mix SVG scores with similarity percentages)
-      const rankTh = document.querySelector("th.rank-cell") || document.querySelector("#tab-overview thead th:nth-child(2)");
-      if (rankTh) {
-        const basisMap = { ttft_ms: "首字 TTFT", total_ms: "总耗时", output_tps: "输出 TPS", similarity: "指纹/SVG评分" };
-        rankTh.title = `当前排名依据：${basisMap[state.sortKey || "total_ms"] || "总耗时"}`;
-      }
-      const rankModeSvg = state.sortKey === "similarity" && oks.some(r => { const sm = getSvgMeta(r); return sm && typeof sm.score === "number"; });
+      // Never mix SVG scores, ModelTrace probabilities and pairwise similarity in one ranking.
+      const rankTh = document.querySelector("#tab-overview thead th:nth-child(2)");
+      const reference = baseRes?.ok ? baseRes : oks[0];
+      const rankSvg = getSvgMeta(reference);
+      const rankTrace = reference?.probe_id === "modeltrace_v6";
+      const basis = rankSvg ? "同模式 SVG 评分" : rankTrace ? "声称模型归因概率" : "相对基准的综合相似度（基准不参排）";
+      const basisMap = { ttft_ms: "首字 TTFT", total_ms: "总耗时", output_tps: "输出 TPS", similarity: basis };
+      if (rankTh) rankTh.title = `当前排名依据：${basisMap[state.sortKey || "total_ms"]}`;
+      $("tab-overview").querySelector('th[data-sort="similarity"]').title = basis;
       const rankMetricCache = new Map();
       const rankMetric = (r) => {
         if (rankMetricCache.has(r.provider_id)) return rankMetricCache.get(r.provider_id);
         let val;
         if (state.sortKey === "similarity") {
-          if (rankModeSvg) {
+          if (rankSvg) {
             const sm = getSvgMeta(r);
-            val = (sm && typeof sm.score === "number") ? sm.score : null;
-          } else if (!baseRes?.ok) {
-            val = null;
-          } else if (r.provider_id === baseRes.provider_id) {
-            val = 101;
+            val = sm?.score_version === rankSvg.score_version && sm?.require_animation === rankSvg.require_animation
+              && typeof sm?.score === "number" ? sm.score : null;
+          } else if (rankTrace) {
+            const mt = getActiveMtResult(r.provider_id);
+            val = Number.isFinite(mt?.claimed_probability) ? Number((mt.claimed_probability * 100).toFixed(1)) : null;
           } else {
-            const sim = computeOverallSimilarity(baseRes, r);
-            val = (sim && sim.combined !== null) ? sim.combined : null;
+            val = r === baseRes ? null : computeOverallSimilarity(baseRes, r)?.combined ?? null;
           }
         } else {
           val = r.metrics?.[state.sortKey || "total_ms"] ?? null;
@@ -3962,7 +4004,14 @@
         if (vb === null) return -1;
         return (!state.sortKey || state.sortDir === "asc") ? va - vb : vb - va;
       });
-      const rankMap = Object.fromEntries(rankOrder.filter(r => rankMetric(r) !== null).map((r, i) => [r.provider_id, i + 1]));
+      const rankMap = {};
+      let previousRank = 0;
+      rankOrder.forEach((r, i) => {
+        const score = rankMetric(r);
+        if (score == null) return;
+        if (!i || score !== rankMetric(rankOrder[i - 1])) previousRank = i + 1;
+        rankMap[r.provider_id] = previousRank;
+      });
 
       const q = (state.searchQuery || "").trim().toLowerCase();
       let list = state.providers.filter(p => {
@@ -4146,6 +4195,10 @@
               : `<span class="pill ${svgMeta.tier_class} svg-jump-pill" data-svg-pid="${esc(p.id)}">🐦 ${esc(svgMeta.tier)}</span>`;
           } else if (mt) {
             primaryBadge = `<span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>`;
+            if (Number.isFinite(mt.claimed_probability)) {
+              primaryBadge += ` <span class="pill" title="公开库对请求模型的归因概率，最高候选可能是其他模型">声称模型 ${(mt.claimed_probability * 100).toFixed(1)}%</span>`;
+            }
+            if (mt.custom_overlap && !mt.custom_match) primaryBadge += '<span class="pill">已入库 · 不自比</span>';
             if (!mt.error && mt.custom_match) {
               const cm = mt.custom_match;
               const cmLabel = cm.exact_name
@@ -4157,15 +4210,10 @@
             primaryBadge = `<span class="pill accent">★ 参考基准</span>`;
           } else if (baseId && !baseRes?.ok) {
             primaryBadge = `<span class="pill">${baseRes ? "基准测试失败" : "等待基准结果"}</span>`;
-          } else if (sim?.incompatible) {
-            primaryBadge = `<span class="pill" title="当前厂商与基准使用的探针不同，无法直接比较相似度">探针不同 · 不可比</span>`;
-          } else if (sim?.isModelTrace) {
-            primaryBadge = `<span class="pill" title="ModelTrace 探针下仅展示协议元数据相似度（${sim.proto}%）${sim.text != null ? `与 1D 边缘 JS（${sim.text}%）` : ""}，不作为真伪结论">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""} (无归因)</span>`;
-          } else if (sim && sim.combined !== null) {
-            const weakSim = sim.protoConfidence === "low";
-            primaryBadge = `<span class="pill ${weakSim ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}" title="协议 ${sim.proto}% (${weakSim ? "弱置信·缺少关键元数据" : sim.protoConfidence}) · ${sim.metricLabel} ${sim.text}%">相似度 ${sim.combined}%${weakSim ? "·弱" : ""}</span>`;
+          } else if (sim?.combined != null) {
+            primaryBadge = `<span class="pill ${similarityClass(sim)}" title="${protocolLabel(sim)} × 55% · 正文 ${sim.text}% × 45%">相似度 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`;
           } else if (sim) {
-            primaryBadge = `<span class="pill" title="协议 ${sim.proto}%">${esc(sim.metricLabel)}</span>`;
+            primaryBadge = `<span class="pill" title="${protocolLabel(sim)}">${esc(sim.metricLabel)}</span>`;
           }
           if (!svgMeta && !mt && fp.checks_total > 0) {
             const allPass = fp.checks_passed === fp.checks_total && !rs.has_check_failure;
@@ -4344,7 +4392,7 @@
         const ls = isPelicanRunning ? state.liveState[p.id] || {} : {};
         const svgMeta = r?.ok ? getSvgMeta(r) : null;
         if (svgMeta) {
-          items.push({ provider: p, result: r, live: ls, svgMeta, extracted: resultSvg(r) });
+          items.push({ provider: p, result: r, live: ls, svgMeta, extracted: svgMeta.valid_xml ? resultSvg(r) : null });
         } else if (r && !r.ok && isPelicanProbe(r.probe_id)) {
           items.push({ provider: p, result: r, live: ls, svgMeta: null, extracted: null });
         } else if (isPelicanRunning && ["running", "queued"].includes(ls.status)) {
@@ -4405,9 +4453,14 @@
       const mode = visible ? (state.svgAllowScript ? "sandbox" : "image") : "still";
       if ((stage.dataset.mode || "still") === mode) return;
       const ext = resultSvg(state.results[stage.dataset.pid]);
-      if (!ext) return;
+      if (!ext || (visible && !canAnimateSvg(ext))) return;
       stage.dataset.mode = mode;
       const name = stage.getAttribute("aria-label");
+      const img = stage.querySelector("img");
+      if (img && mode !== "sandbox") {
+        img.src = visible ? ext.dataUri : stillSvgUri(ext);
+        return;
+      }
       stage.innerHTML = visible ? renderSvgVisualHtml(ext, name)
         : `<img loading="lazy" src="${stillSvgUri(ext)}" alt="${esc(name)}" />`;
     }
@@ -4439,19 +4492,15 @@
       const countPill = $("svgGalleryCountPill");
       if (!grid) return;
 
-      setText($("btnSvgMotion"), state.svgPlaying ? "停止动画" : "播放动画");
-      $("btnSvgMotion").setAttribute("aria-pressed", String(state.svgPlaying));
       const ordered = getOrderedSvgEntries();
       const validSvgCount = ordered.filter(e => e.extracted).length;
-      const hasStaticSvg = ordered.some(e => e.result?.probe_id === "pelican_svg");
-      const hasAnimSvg = ordered.some(e => e.result?.probe_id === "pelican_svg_anim");
+      const modes = new Set(ordered.filter(e => e.extracted).map(e => e.svgMeta?.require_animation));
+      const animatedCount = ordered.filter(e => e.extracted && e.svgMeta?.has_animation).length;
       if (countPill) {
-        countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "") + (hasStaticSvg && hasAnimSvg ? " · 混含静态与动态" : "");
+        countPill.textContent = `${validSvgCount} 份作品` + (ordered.length > validSvgCount ? ` / ${ordered.length} 项` : "")
+          + (validSvgCount ? ` · ${animatedCount} 份含动画` : "") + (modes.size > 1 ? " · 含不同评分标准" : "");
       }
-      if ($("svgReducedMotionBanner")) {
-        const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-        $("svgReducedMotionBanner").style.display = reduced ? "flex" : "none";
-      }
+      $("svgReducedMotionBanner").style.display = reducedMotion.matches ? "flex" : "none";
       if ($("blindModeBanner")) $("blindModeBanner").style.display = state.svgBlind ? "flex" : "none";
       if ($("btnToggleBlind")) {
         $("btnToggleBlind").classList.toggle("primary", state.svgBlind);
@@ -4459,14 +4508,14 @@
         setText($("btnToggleBlind"), state.svgBlind ? "退出盲测" : "盲测模式");
       }
 
-      $("btnSvgMotion").disabled = !validSvgCount;
+      syncMotionButton($("btnSvgMotion"), ordered.some(e => canAnimateSvg(e.extracted)));
       $("btnToggleBlind").disabled = !validSvgCount && !state.svgBlind;
       $("selSvgSort").disabled = state.svgBlind;
       if (!ordered.length) {
         clearGallery();
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">
           选择厂商后，点击「运行 SVG 测试」生成作品。<br>
-          <span style="font-size:12px;color:var(--text-dim);">缩略图默认静止，点击作品可放大播放或并排对比。</span>
+          <span style="font-size:12px;color:var(--text-dim);">可见作品自动播放动画，点击作品可放大或并排对比。</span>
         </div>`;
         return;
       }
@@ -4499,18 +4548,21 @@
           rightPill = `<span class="pill red">${esc(r.error_tag || "失败")}</span>`;
           stageHtml = `<div class="svg-stage ${bgCls}"><div class="svg-stage-err">❌ 生成失败<div style="margin-top:4px;font-size:11px;color:var(--text-dim);word-break:break-word;">${esc((r.error || "").slice(0, 160))}</div></div></div>`;
           footHtml = `<div class="svg-meta-row"><span>耗时 ${fmtMs(r.total_ms)}</span><span style="display:flex;gap:4px;"><button class="btn sm btn-svg-detail" data-pid="${esc(p.id)}">详情</button><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">重测</button></span></div>`;
-        } else if (ext && meta) {
+        } else if (ext && meta?.valid_xml) {
           const scoreTip = getSvgScoreTooltip(meta);
           rightPill = meta.score !== null
             ? `<span class="pill ${meta.tier_class}" title="${esc(scoreTip)}">${meta.score}分 · ${esc(meta.tier)}</span>`
             : `<span class="pill ${meta.tier_class}">${esc(meta.tier)}</span>`;
-          stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" role="button" tabindex="0" aria-label="放大 ${esc(titleText)}" data-pid="${esc(p.id)}" title="放大播放或并排对比"><img loading="lazy" src="${stillSvgUri(ext)}" alt="${esc(titleText)}" /></div>`;
+          stageHtml = `<div class="svg-stage ${bgCls} btn-svg-zoom" role="button" tabindex="0" aria-label="放大 ${esc(titleText)}" data-pid="${esc(p.id)}" data-revision="${ext.revision}" title="放大播放或并排对比"><img loading="lazy" src="${stillSvgUri(ext)}" alt="${esc(titleText)}" /></div>`;
           const m = r.metrics;
           const promptHint = r.used_prompt ?? (r.probe_id === "pelican_svg_anim" ? "animated" : "");
           const animBadges = getSvgAnimBadgesHtml(meta, ext, promptHint);
+          const summary = meta.score_version !== 2 ? "" : meta.require_animation
+            ? `结构 ${meta.score_breakdown.structure ?? 0}/65 · 动画 ${meta.score - (meta.score_breakdown.structure ?? 0)}/35`
+            : `静态结构 ${meta.score}/100`;
           footHtml = `
             <div class="svg-meta-row mono">
-              <span>${meta.primitives}图元 · ${meta.paths}路径 · ${meta.curves}曲线 · ${meta.colors}色${meta.gradients ? ` · ${meta.gradients}渐变` : ""}${animBadges}</span>
+              <span title="${esc(scoreTip)}">${summary || `${meta.primitives} 图元 · ${meta.paths} 路径`}${animBadges}</span>
               <span>${(meta.byte_len / 1024).toFixed(1)} KB</span>
             </div>
             <div class="svg-meta-row">
@@ -4524,7 +4576,7 @@
         } else if (meta) {
           rightPill = `<span class="pill red">${meta.score}分 · ${esc(meta.tier)}</span>`;
           stageHtml = `<div class="svg-stage ${bgCls}"><div class="svg-stage-err">⚠ ${esc(meta.parse_error || "未能提取完整 <svg>...")}<div style="margin-top:6px;font-size:11px;color:var(--text-dim);">已输出 ${r?.output_text?.length || 0} 字符，可点「详情」查看原始输出</div></div></div>`;
-          footHtml = `<div class="svg-meta-row"><span>可能被截断或拒绝绘图</span><span style="display:flex;gap:4px;"><button class="btn sm btn-svg-detail" data-pid="${esc(p.id)}">详情</button><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">重测</button></span></div>`;
+          footHtml = `<div class="svg-meta-row"><span>请检查输出是否完整、XML 是否有效</span><span style="display:flex;gap:4px;"><button class="btn sm btn-svg-detail" data-pid="${esc(p.id)}">详情</button><button class="btn sm btn-svg-retest" data-pid="${esc(p.id)}">重测</button></span></div>`;
         }
 
         return `<div class="svg-card">
@@ -4588,6 +4640,7 @@
     function openSvgModal(pid) {
       const r = state.results[pid];
       if (!r || !r.ok) return;
+      if (!getSvgMeta(r)?.valid_xml) { openDrawer(pid); return; }
       state.svgModalPid = pid;
       const ordered = getOrderedSvgEntries();
       const svgProviders = ordered.filter(e => e.extracted && e.provider.id !== pid);
@@ -4635,6 +4688,7 @@
       const cmp = state.svgComparePid ? state.results[state.svgComparePid] : null;
       const cmpExt = cmp ? resultSvg(cmp) : null;
       const cmpMeta = cmp ? getSvgMeta(cmp) : null;
+      syncMotionButton($("btnSvgModalMotion"), [ext, cmpExt].some(canAnimateSvg));
       const bgCls = state.svgBg === "dark" ? "bg-dark" : (state.svgBg === "checker" ? "bg-checker" : "bg-light");
 
       const curBlindLabel = getBlindLabelForPid(pid, ordered);
@@ -4662,7 +4716,7 @@
             <span>${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线 · ${mt.colors}色${mt.gradients ? ` · ${mt.gradients}渐变` : ""}${animBadges}</span>
             <span>首字 ${fmtMs(m.ttft_ms)} · 总 ${fmtMs(m.total_ms)} · ${fmtTps(m.output_tps)}</span>
           </div>
-          ${bdText ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">复杂度拆解（非画质分）: ${esc(bdText)}</div>` : ""}
+          ${bdText ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${mt.score_version !== 2 ? "旧版评分" : mt.require_animation ? "动图评分" : "静态评分"} · ${esc(bdText)}</div>` : ""}
         </div>`;
       };
 
@@ -4760,10 +4814,11 @@
           const skipParts = [];
           if (mt.invalid_rounds) skipParts.push(`无效/截断${mt.invalid_rounds}轮`);
           if (mt.dropped_rounds) skipParts.push(`数字不足剔除${mt.dropped_rounds}轮`);
+          if (mt.duplicate_rounds) skipParts.push(`重复剔除${mt.duplicate_rounds}轮`);
           if (mt.failed_rounds) skipParts.push(`请求失败${mt.failed_rounds}轮`);
           const roundBadgeTip = skipParts.length ? skipParts.join(" · ") : "全部轮次均参与归因";
           const roundBadgeTxt = mt.error
-            ? `0/${mt.planned_rounds || 1}轮有效${skipParts.length ? ` (${skipParts.join("·")})` : ""}`
+            ? `${mt.used_outputs || 0}/${mt.planned_rounds || 1}轮有效${skipParts.length ? ` (${skipParts.join("·")})` : ""}`
             : `${mt.used_outputs}轮 · ${mt.total_valid_numbers}有效数${skipParts.length ? ` (${skipParts.join("·")})` : ""}`;
           if (mt.error) {
             return `<div class="cluster-box">
@@ -4785,6 +4840,7 @@
           const cmNote = mt.custom_match
             ? `<div class="mono" style="font-size:10.5px;color:var(--text-muted);margin-bottom:5px;">本地自建库(${esc(mt.custom_match.model_id)} · ${mt.custom_match.sample_rounds}轮/${mt.custom_match.total_numbers}数 vs 当前${mt.custom_match.usable_numbers}数): 1D边缘JS ${mt.custom_match.js_pct}%${mt.custom_match.exact_name ? "" : "（异名参考）"}${mt.custom_match.low_sample ? " · 样本偏少" : ""} · 仅供参考</div>`
             : "";
+          const overlapNote = mt.custom_overlap ? `<div class="sub-val">自建库比对已排除 ${mt.custom_overlap} 轮已入库样本</div>` : "";
           const rejectNote = mt.reject_reason_zh
             ? `<div class="mono" style="font-size:10.5px;color:var(--amber);margin-bottom:5px;">拒绝原因: ${esc(mt.reject_reason_zh)}</div>`
             : "";
@@ -4797,14 +4853,15 @@
             <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:4px;">
               声称: <b style="color:var(--text);">${esc(mt.claimed_model)}</b>${mt.returned_model ? ` · 实返: <b>${esc(mt.returned_model)}</b>` : ""} · GPT <b>${gptPct}%</b> / Claude <b>${claudePct}%</b> / pU <b>${uPct}%</b>
             </div>
+            ${Number.isFinite(mt.claimed_probability) ? `<div class="sub-val">声称模型归因概率 ${(mt.claimed_probability * 100).toFixed(1)}%</div>` : ""}
             ${thrTxt ? `<div class="mono" style="font-size:10.5px;color:var(--text-muted);margin-bottom:5px;">${esc(thrTxt)}</div>` : ""}
             ${rejectNote}
-            ${cmNote}
+            ${cmNote}${overlapNote}
             ${top4.map(c => {
               const p = (c.probability || 0) * 100;
               return `<div class="mt-bar-row">
                 <div class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.display_name)}</div>
-                <div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${Math.max(2, p)}%"></div></div>
+                <div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${p}%"></div></div>
                 <div class="mono" style="text-align:right;">${p.toFixed(1)}%</div>
               </div>`;
             }).join("")}
@@ -4841,7 +4898,7 @@
         const retModels = [...new Set(items.map(it => it.returned_model || "-"))];
         const idStyles = [...new Set(items.map(it => it.fingerprint?.id_style || "-"))];
         const gateways = [...new Set(items.map(it => `${it.fingerprint?.server_family || "unknown"}${it.fingerprint?.edge_pop ? "(CF·" + it.fingerprint.edge_pop + ")" : ""}`))];
-        const isWeak = items.every(it => it.fingerprint?.hash_confidence === "low");
+        const isWeak = items.some(isWeakFingerprint);
         return `<div class="cluster-box">
           <div style="display:flex;justify-content:space-between;margin-bottom:7px;gap:6px;flex-wrap:wrap;">
             <span class="fp-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bd};">#${esc(hash)}${isWeak ? "·弱" : ""}</span>
@@ -4884,17 +4941,17 @@
     }
 
     function matrixCell(row, col, mismatch) {
-      if (row === col) return '<td><span class="matrix-cell self">100%</span></td>';
+      if (row === col) return '<td><span class="matrix-cell self" title="自身不参与比对">—</span></td>';
       const sim = computeOverallSimilarity(row, col);
       let tone = "neutral", label = "—";
-      let tip = `协议 ${sim.proto}% · ${sim.metricLabel}`;
+      let tip = `${protocolLabel(sim)} · ${sim.metricLabel}`;
       if (sim.isModelTrace) {
         if (mismatch) tone = "low";
-        label = `协议 ${sim.proto}%${mismatch ? " ⚠" : ""}`;
+        label = sim.proto == null ? "—" : `${protocolLabel(sim)}${mismatch ? " ⚠" : ""}`;
         tip += (sim.text != null ? ` ${sim.text}%` : "") + " · 仅供参考，以 ModelTrace 归因为准";
       } else if (sim.combined != null) {
         const pct = sim.combined, weak = sim.protoConfidence === "low";
-        tone = weak ? "neutral" : pct >= 85 ? "high" : pct >= 70 ? "good" : pct >= 50 ? "mid" : "low";
+        tone = weak ? "neutral" : similarityTone(pct);
         label = `${pct}%${weak ? "*" : ""}`;
         tip += ` ${sim.text}%${weak ? " · 弱指纹" : ""}`;
       }
@@ -4973,24 +5030,31 @@
       inspectorKey = key;
       const mtWarn = (mtA?.verdict === "mismatch" || mtB?.verdict === "mismatch")
         ? `<span class="pill red">⚠ 含 ModelTrace 调包/异常告警</span>` : "";
-      $("diffScoreBadges").innerHTML = sim.isModelTrace
-        ? `${mtWarn}<span class="pill accent">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}</span><span class="pill">${esc(sim.metricLabel)}${sim.text != null ? ` ${sim.text}%` : ""}</span>`
-        : (sim.combined === null
-          ? `<span class="pill amber">${esc(sim.metricLabel)}</span><span class="pill accent">协议 ${sim.proto}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`
-          : `<span class="pill ${sim.protoConfidence === "low" ? "" : (sim.combined >= 80 ? "green" : sim.combined >= 60 ? "amber" : "red")}">综合 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>
-           <span class="pill accent">协议 ${sim.proto}%</span>
-           <span class="pill purple">${sim.metricLabel} ${sim.text}%</span>`);
+      const protocolBadge = `<span class="pill ${sim.protoConfidence === "low" ? "" : "accent"}" title="双方均提供的协议字段权重合计 ${sim.shared}/100">${protocolLabel(sim)}</span>`;
+      const scoreBadge = sim.combined != null
+        ? `<span class="pill ${similarityClass(sim)}">综合 ${sim.combined}%${sim.protoConfidence === "low" ? "·弱" : ""}</span>`
+        : `<span class="pill">${esc(sim.metricLabel)}${sim.isModelTrace && sim.text != null ? ` ${sim.text}%` : ""}</span>`;
+      const textBadge = !sim.isModelTrace && sim.text != null ? `<span class="pill purple">正文 ${sim.text}%</span>` : "";
+      $("diffScoreBadges").innerHTML = mtWarn + scoreBadge + protocolBadge + textBadge;
 
       const fa = a.fingerprint || {}, fb = b.fingerprint || {}, ma = a.metrics, mb = b.metrics;
-      const responseId = f => [f.id_style, f.response_id].filter(Boolean).join(" · ") || "—";
+      const pa = protocolFor(a), pb = protocolFor(b);
+      const responseId = f => [f.id_style === "none" ? null : f.id_style, f.response_id].filter(Boolean).join(" · ");
+      const listing = s => [...s].sort().join(", ");
+      const reasoning = v => v == null ? "" : v ? "有" : "无";
       const cadence = m => m.chunk_count == null ? "—" : `${m.chunk_count} 块 (${m.cadence_source || "all"}) · 平均 ${fmtMs(m.avg_inter_ms)} · P95 ${fmtMs(m.p95_inter_ms)} · 抖动 ${fmtMs(m.jitter_ms)} · 峰值 ${Math.round((m.max_chunk_share || 0) * 100)}%`;
       const rows = [
-        ["测试探针", a.probe_id || "-", b.probe_id || "-"],
-        ["实返模型", a.returned_model || "-", b.returned_model || "-"],
-        ["协议哈希", `#${fa.protocol_hash}${fa.hash_confidence === "low" ? "·弱" : ""}`, `#${fb.protocol_hash}${fb.hash_confidence === "low" ? "·弱" : ""}`],
-        ["Response ID 样式", responseId(fa), responseId(fb), fa.id_style === fb.id_style],
-        ["网关 / CF POP", `${fa.headers?.server || "-"} ${fa.edge_pop || ""}`, `${fb.headers?.server || "-"} ${fb.edge_pop || ""}`],
-        ["SSE 事件序列", (fa.event_sequence || []).join(" → "), (fb.event_sequence || []).join(" → ")],
+        ["测试探针", a.probe_id, b.probe_id],
+        ["实返模型", a.returned_model, b.returned_model, pa.model && pb.model ? pa.model === pb.model : undefined],
+        ["协议哈希", fa.protocol_hash, fb.protocol_hash],
+        ["传输协议", pa.protocol, pb.protocol],
+        ["Response ID 样式", responseId(fa), responseId(fb), pa.id && pb.id ? pa.id === pb.id : undefined],
+        ["输出 ID 前缀", listing(pa.prefixes), listing(pb.prefixes)],
+        ["网关类型", pa.gateway, pb.gateway],
+        ["CF POP", fa.edge_pop, fb.edge_pop, "info"],
+        ["SSE 事件序列", [...pa.events].join(" → "), [...pb.events].join(" → ")],
+        ["用量字段", listing(pa.usage), listing(pb.usage)],
+        ["思考输出", reasoning(pa.reasoning), reasoning(pb.reasoning)],
         ["流式节奏", cadence(ma), cadence(mb), "info"],
         ["首字 / 首可见 / 总耗时 / TPS", `${fmtMs(ma.ttft_ms)} / ${fmtMs(ma.first_text_ms)} / ${fmtMs(ma.total_ms)} / ${fmtTps(ma.output_tps)}`, `${fmtMs(mb.ttft_ms)} / ${fmtMs(mb.first_text_ms)} / ${fmtMs(mb.total_ms)} / ${fmtTps(mb.output_tps)}`, "info"],
       ];
@@ -4999,14 +5063,15 @@
         <div class="table-wrap"><table>
           <thead><tr><th style="width:190px;">维度</th><th>A · ${esc(a.provider_name)}</th><th>B · ${esc(b.provider_name)}</th><th style="width:70px;">判定</th></tr></thead>
           <tbody>${rows.map(([k, va, vb, eq]) => {
+            if (!va && !vb) return "";
             const same = eq === undefined ? String(va) === String(vb) : eq === true;
             const verdictHtml = eq === "info"
               ? `<span style="color:var(--text-muted);">参考</span>`
               : (same ? `<span style="color:var(--green);">一致</span>` : `<span style="color:var(--amber);font-weight:700;">差异</span>`);
-            return `<tr class="${same || eq === "info" ? "unchanged" : "different"}"><td style="color:var(--text-dim);font-weight:600;">${esc(k)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb)}</td><td>${verdictHtml}</td></tr>`;
+            return `<tr class="${same || eq === "info" ? "unchanged" : "different"}"><td style="color:var(--text-dim);font-weight:600;">${esc(k)}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(va || "—")}</td><td class="mono" style="font-size:11.5px;word-break:break-all;">${esc(vb || "—")}</td><td>${verdictHtml}</td></tr>`;
           }).join("")}</tbody>
         </table></div>
-        <div class="no-field-diff">协议字段一致</div>
+        <div class="no-field-diff">已提供的字段未发现差异</div>
         <div class="text-diff-grid">
           <div><div style="font-size:11.5px;font-weight:700;margin-bottom:5px;color:var(--accent);">A · ${esc(a.provider_name)}</div><div class="code-pane">${htmlA}</div></div>
           <div><div style="font-size:11.5px;font-weight:700;margin-bottom:5px;color:var(--purple);">B · ${esc(b.provider_name)}</div><div class="code-pane">${htmlB}</div></div>
@@ -5060,7 +5125,7 @@
           body = "等待空闲测试通道…";
         } else if (r?.ok) {
           const svgMeta = getSvgMeta(r);
-          const svgExt = svgMeta ? resultSvg(r) : null;
+          const svgExt = svgMeta?.valid_xml ? resultSvg(r) : null;
           badge = svgMeta
             ? `<span class="pill ${svgMeta.tier_class}">🐦 ${svgMeta.score !== null ? svgMeta.score + "分" : esc(svgMeta.tier)}</span>`
             : `<span class="pill green">#${esc(r.fingerprint.protocol_hash)}</span>`;
@@ -5149,18 +5214,18 @@
           </div>` : `
           <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-              <strong style="font-size:12.5px;">🎯 ModelTrace 归因 (${mt.used_outputs}轮·${mt.total_valid_numbers}数${(mt.invalid_rounds || mt.dropped_rounds || mt.failed_rounds) ? ` · 剔/败 ${(mt.invalid_rounds || 0) + (mt.dropped_rounds || 0) + (mt.failed_rounds || 0)}轮` : ""})</strong>
+              <strong style="font-size:12.5px;">🎯 ModelTrace 归因 (${mt.used_outputs}轮·${mt.total_valid_numbers}数${(mt.invalid_rounds || mt.dropped_rounds || mt.duplicate_rounds || mt.failed_rounds) ? ` · 剔/败 ${(mt.invalid_rounds || 0) + (mt.dropped_rounds || 0) + (mt.duplicate_rounds || 0) + (mt.failed_rounds || 0)}轮` : ""})</strong>
               <span class="pill ${mt.verdict_class}">${esc(mt.verdict_label)}</span>
             </div>
-            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:6px;">pU=${(mt.unknown_probability*100).toFixed(1)}%${mt.thresholds ? ` · ${esc(mt.operating_point)}(τ=${mt.thresholds.tau_abs}, rival≥${mt.thresholds.dom_rival}x, Top1/pU≥${mt.thresholds.dom_u}x)` : ""}${mt.reject_reason_zh ? " · " + esc(mt.reject_reason_zh) : ""}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-dim);margin-bottom:6px;">${Number.isFinite(mt.claimed_probability) ? `声称模型 ${(mt.claimed_probability * 100).toFixed(1)}% · ` : ""}pU=${(mt.unknown_probability*100).toFixed(1)}%${mt.thresholds ? ` · ${esc(mt.operating_point)}(τ=${mt.thresholds.tau_abs}, rival≥${mt.thresholds.dom_rival}x, Top1/pU≥${mt.thresholds.dom_u}x)` : ""}${mt.reject_reason_zh ? " · " + esc(mt.reject_reason_zh) : ""}</div>
             ${(mt.results || []).slice(0, 5).map(c => {
               const p = (c.probability || 0) * 100;
-              return `<div class="mt-bar-row"><div class="mono">${esc(c.display_name)}</div><div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${Math.max(2,p)}%"></div></div><div class="mono" style="text-align:right;">${p.toFixed(1)}%</div></div>`;
+              return `<div class="mt-bar-row"><div class="mono">${esc(c.display_name)}</div><div class="mt-bar-rail"><div class="mt-bar-fill ${c.family !== "gpt" ? "claude" : ""}" style="width:${p}%"></div></div><div class="mono" style="text-align:right;">${p.toFixed(1)}%</div></div>`;
             }).join("")}
           </div>`) : "";
         const checks = (fp.probe_checks || []).map(c => `<span class="pill ${c.passed ? "green" : "red"}">${c.passed ? "✓" : "✕"} ${esc(c.name)}${c.detail ? ` (${esc(c.detail)})` : ""}</span>`).join(" ");
-        const drawerSvg = resultSvg(r);
         const drawerSvgMeta = getSvgMeta(r);
+        const drawerSvg = drawerSvgMeta?.valid_xml ? resultSvg(r) : null;
         const svgPreviewHtml = drawerSvg ? `
           <div style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
@@ -5245,7 +5310,7 @@
         const m = r.metrics, fp = r.fingerprint, mt = getActiveMtResult(r.provider_id), sm = getSvgMeta(r);
         const simObj = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? null : computeOverallSimilarity(baseRes, r)) : null;
         const sim = baseRes?.ok ? (r.provider_id === baseRes.provider_id ? "★ 基准" : (simObj?.combined != null ? simObj.combined + "%" + (simObj.protoConfidence === "low" ? "(弱)" : "") : (simObj?.metricLabel || "-"))) : "-";
-        const verdictTxt = sm ? (sm.score !== null ? `🐦 SVG ${sm.score}分 (${sm.tier})` : `🐦 ${sm.tier}`) : (mt ? mt.verdict_label : sim);
+        const verdictTxt = sm ? (sm.score !== null ? `🐦 SVG ${sm.score}分 (${sm.tier})` : `🐦 ${sm.tier}`) : (mt ? mt.verdict_label + (Number.isFinite(mt.claimed_probability) ? ` · 声称模型 ${(mt.claimed_probability * 100).toFixed(1)}%` : "") : sim);
         const roundTxt = r.total_rounds > 1 ? `${r.rounds_count}/${r.total_rounds}轮` : "1轮";
         const tpsNote = [
           m.tps_method || "",
@@ -5261,7 +5326,7 @@
       const svgCardsHtml = tested
         .filter(r => r.ok)
         .map(r => ({ r, ext: resultSvg(r) }))
-        .filter(({ ext }) => Boolean(ext))
+        .filter(({ r, ext }) => Boolean(ext && getSvgMeta(r)?.valid_xml))
         .map(({ r, ext }) => {
           const mt = getSvgMeta(r);
           return `<div style="background:#101723;border:1px solid #223047;border-radius:10px;overflow:hidden;">
@@ -5271,7 +5336,7 @@
             </div>
             <div style="background:#fff;aspect-ratio:4/3;display:grid;place-items:center;padding:8px;"><img src="${ext.dataUri}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>
             <div style="padding:7px 12px;font-size:11px;color:#94a5be;display:flex;justify-content:space-between;">
-              <span>${mt ? `${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}` : ""}</span>
+              <span>${mt ? `${mt.score_version === 2 ? (mt.require_animation ? "动图评分" : "静态评分") + " · " + esc(formatSvgScoreBreakdown(mt)) + " · " : ""}${mt.primitives}图元 · ${mt.paths}路径 · ${mt.curves}曲线${mt.has_animation ? ` · 🎬${mt.anim_count}动画` : ""}` : ""}</span>
               <span>首字 ${fmtMs(r.metrics.ttft_ms)} · 总 ${fmtMs(r.metrics.total_ms)}</span>
             </div>
           </div>`;
@@ -5482,14 +5547,18 @@
         showToast(isAnim ? "已填入纯 SMIL/CSS 动画提示词（兼容 <img> 直接播放）" : "已填入经典静态提示词", "info", 2200);
       });
     });
-    $("btnSvgMotion").addEventListener("click", () => {
-      state.svgPlaying = !state.svgPlaying;
+    function setSvgPlayback(playing) {
+      state.svgPlaying = playing;
       renderSvgGallery();
-    });
+      if (state.svgModalPid) renderSvgModal();
+    }
+    for (const button of [$("btnSvgMotion"), $("btnSvgModalMotion")]) {
+      button.addEventListener("click", () => setSvgPlayback(!state.svgPlaying));
+    }
+    reducedMotion.addEventListener("change", e => setSvgPlayback(!e.matches));
     $("chkSvgAllowScript").addEventListener("change", (e) => {
       state.svgAllowScript = Boolean(e.target.checked);
       if (state.svgAllowScript) state.svgPlaying = true;
-      try { localStorage.setItem(SVG_ALLOW_SCRIPT_KEY, state.svgAllowScript ? "1" : "0"); } catch {}
       syncSvgSandboxUi();
       renderSvgGallery();
       if (state.svgModalPid) renderSvgModal();
@@ -5821,7 +5890,7 @@
     restoreNetConfig();
     restorePelicanPrompt();
     syncPelicanPresetChips();
-    restoreSvgAllowScript();
+    syncSvgSandboxUi();
     restoreMtOpPoint();
     restoreStateFromStorage();
     loadProviders();
